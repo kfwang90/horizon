@@ -211,7 +211,91 @@
   white-space: nowrap;
 }
 
+/* ===== 首页「热门榜单」：GitHub Star / X 点赞 / 热门新闻 Top 5 ===== */
+.hz-highlights { margin: 12px 0 24px; }
+
+.hz-highlights-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.hz-highlight-card {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-card);
+  padding: 14px 16px;
+  min-width: 0;
+}
+
+.hz-highlight-card h3 {
+  margin: 0 0 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.hz-highlights-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.hz-highlights-list li {
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+
+.hz-highlights-list li:last-child { margin-bottom: 0; }
+
+.hz-highlight-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--fg-muted);
+}
+
+.hz-highlight-meta .score-badge {
+  margin-left: 0;
+  font-size: 11px;
+  padding: 0 6px;
+}
+
+.hz-metric-badge {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+
+.hz-highlight-date {
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+
+.hz-highlight-empty,
+.hz-highlights-empty {
+  margin: 4px 0;
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+
 /* ===== 响应式 ===== */
+@media (max-width: 900px) {
+  .hz-highlights-grid { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 720px) {
   .lang-toggle { top: 68px; right: 12px; }
 }
