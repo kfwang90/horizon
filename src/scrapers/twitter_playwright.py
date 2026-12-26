@@ -228,6 +228,8 @@ class TwitterPlaywrightScraper(BaseScraper):
                                 for m in media_entities
                                 if m.get("type") == "photo" and m.get("media_url_https")
                             ]
+                            views = obj.get("views")
+                            views_count = views.get("count") if isinstance(views, dict) else None
                             tweet = {
                                 "tweet_id": obj["rest_id"],
                                 "text": legacy.get("full_text", ""),
@@ -237,6 +239,10 @@ class TwitterPlaywrightScraper(BaseScraper):
                                     or "retweeted_status_id_str" in legacy
                                 ),
                                 "images": images,
+                                "favorite_count": legacy.get("favorite_count", 0),
+                                "retweet_count": legacy.get("retweet_count", 0),
+                                "reply_count": legacy.get("reply_count", 0),
+                                "view_count": int(views_count) if str(views_count or "").isdigit() else None,
                             }
                             try:
                                 dt = datetime.strptime(tweet["datetime_raw"], "%a %b %d %H:%M:%S %z %Y")
@@ -390,6 +396,10 @@ class TwitterPlaywrightScraper(BaseScraper):
                     "tweet_id": tweet_id,
                     "is_retweet": tweet.get("is_retweet", False),
                     "images": tweet.get("images", []),
+                    "favorite_count": tweet.get("favorite_count", 0),
+                    "retweet_count": tweet.get("retweet_count", 0),
+                    "reply_count": tweet.get("reply_count", 0),
+                    "view_count": tweet.get("view_count"),
                     "category": self.twitter_config.category,
                 },
             )

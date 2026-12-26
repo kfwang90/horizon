@@ -800,3 +800,25 @@ def test_constructed_url_strips_actor_prefix(monkeypatch):
 
     assert str(result[0].url) == "https://twitter.com/karpathy/status/888"
     assert result[0].id == "twitter:tweet:888"
+
+
+def test_playwright_parse_tweet_preserves_engagement_metrics():
+    scraper = TwitterPlaywrightScraper(_make_config(mode="playwright"))
+    item = scraper._parse_tweet(
+        {
+            "tweet_id": "999",
+            "text": "Awesome repo release!",
+            "datetime": datetime.now(timezone.utc).isoformat(),
+            "favorite_count": 1234,
+            "retweet_count": 56,
+            "reply_count": 12,
+            "view_count": 78900,
+        },
+        "karpathy",
+    )
+
+    assert item is not None
+    assert item.metadata["favorite_count"] == 1234
+    assert item.metadata["retweet_count"] == 56
+    assert item.metadata["reply_count"] == 12
+    assert item.metadata["view_count"] == 78900

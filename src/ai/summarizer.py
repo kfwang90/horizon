@@ -2,12 +2,12 @@
 
 import html
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 from urllib.parse import quote, urlsplit
 
 from .localization import normalize_language
-from ..models import ContentItem
+from ..models import ContentItem, SourceType
 
 
 _CJK = r"[\u4e00-\u9fff\u3400-\u4dbf]"
@@ -47,6 +47,96 @@ def _pangu(text: str) -> str:
     return text
 
 
+HIGHLIGHTS_LIMIT = 5
+_GITHUB_SOURCES = {SourceType.GITHUB, SourceType.OSSINSIGHT}
+_TWITTER_SOURCES = {SourceType.TWITTER}
+_COMMUNITY_SCORE_SOURCES = {SourceType.HACKERNEWS, SourceType.REDDIT}
+_NEWS_SOURCES = {
+    SourceType.HACKERNEWS,
+    SourceType.REDDIT,
+    SourceType.RSS,
+    SourceType.GDELT,
+    SourceType.GOOGLE_NEWS,
+    SourceType.TELEGRAM,
+    SourceType.OPENBB,
+}
+
+
+def _to_positive_int(value: object) -> Optional[int]:
+    """Coerce a positive integer metric, rejecting booleans and invalid values."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, float):
+        return int(value) if value > 0 else None
+    if isinstance(value, str):
+        cleaned = value.replace(",", "").strip()
+        if cleaned.isdigit():
+            parsed = int(cleaned)
+            return parsed if parsed > 0 else None
+    return None
+
+
+def _format_count(value: int) -> str:
+    """Format large engagement numbers compactly (e.g. 12400 -> 12.4k)."""
+    if value >= 1_000_000:
+        scaled = value / 1_000_000
+        return f"{scaled:.0f}M" if scaled >= 100 or scaled.is_integer() else f"{scaled:.1f}M"
+    if value >= 1_000:
+        scaled = value / 1_000
+        return f"{scaled:.0f}k" if scaled >= 100 or scaled.is_integer() else f"{scaled:.1f}k"
+    return str(value)
+
+
+def _score_value(score: float | str) -> float:
+    """Return a sortable numeric AI score, or -1.0 when missing."""
+    if isinstance(score, (int, float)) and not isinstance(score, bool):
+        return float(score)
+    return -1.0
+
+
+def extract_item_metrics(item: ContentItem) -> Dict[str, int]:
+    """Extract positive engagement metrics from a ContentItem's metadata."""
+    meta = item.metadata or {}
+    metrics: Dict[str, int] = {}
+
+    if item.source_type in _GITHUB_SOURCES:
+        for dest, src in (
+            ("stars_total", "stars_total"),
+            ("stars_today", "stars_today"),
+            ("stars_gained", "stars_gained"),
+        ):
+            val = _to_positive_int(meta.get(src))
+            if val is not None:
+                metrics[dest] = val
+    elif item.source_type in _TWITTER_SOURCES:
+        for dest, src in (
+            ("likes", "favorite_count"),
+            ("retweets", "retweet_count"),
+            ("replies", "reply_count"),
+            ("views", "view_count"),
+        ):
+            val = _to_positive_int(meta.get(src))
+            if val is not None:
+                metrics[dest] = val
+    elif item.source_type in _COMMUNITY_SCORE_SOURCES:
+        upvotes = _to_positive_int(meta.get("score"))
+        if upvotes is not None:
+            metrics["upvotes"] = upvotes
+        comments = _to_positive_int(meta.get("descendants")) or _to_positive_int(
+            meta.get("comment_count")
+        )
+        if comments is not None:
+            metrics["comments"] = comments
+    elif item.source_type == SourceType.YOUTUBE:
+        views = _to_positive_int(meta.get("view_count"))
+        if views is not None:
+            metrics["views"] = views
+
+    return metrics
+
+
 LABELS = {
     "en": {
         "header": "Horizon Daily",
@@ -55,6 +145,11 @@ LABELS = {
         "discussion": "Discussion",
         "references": "References",
         "tags": "Tags",
+        "highlights": "Top Highlights",
+        "highlights_github": "Top Starred GitHub",
+        "highlights_twitter": "Most Liked on X",
+        "highlights_news": "Top News",
+        "today": "today",
         "selected_items": "Showing {selected} of {total} fetched items.",
         "empty_analyzed": "Analyzed {total} items, but none met the importance threshold.",
         "empty_body": (
@@ -75,6 +170,11 @@ LABELS = {
         "discussion": "社区讨论",
         "references": "参考链接",
         "tags": "标签",
+        "highlights": "热门榜单",
+        "highlights_github": "GitHub Star 最多",
+        "highlights_twitter": "X 点赞最多",
+        "highlights_news": "热门新闻",
+        "today": "今日",
         "selected_items": "今日抓取 {total} 条内容，收录 {selected} 条。",
         "empty_analyzed": "已分析 {total} 条内容，但没有达到重要性阈值的条目。",
         "empty_body": (
@@ -103,6 +203,21 @@ class SummaryItemView:
 
 
 @dataclass(frozen=True)
+class SummaryHighlightItem:
+    item_view: SummaryItemView
+    metric_text: str
+    metric_kind: str
+    metric_value: float
+
+
+@dataclass(frozen=True)
+class SummaryHighlightGroup:
+    id: str
+    title: str
+    items: List[SummaryHighlightItem]
+
+
+@dataclass(frozen=True)
 class SummaryGroupView:
     profile_id: str
     name: str
@@ -113,6 +228,7 @@ class SummaryGroupView:
 class DailySummaryView:
     groups: List[SummaryGroupView]
     item_count: int
+    highlights: List[SummaryHighlightGroup] = field(default_factory=list)
 
 
 class DailySummarizer:
@@ -200,7 +316,190 @@ class DailySummarizer:
                     items=view_items,
                 )
             )
-        return DailySummaryView(groups=groups, item_count=len(items))
+        all_view_items = [
+            view_item for group in groups for view_item in group.items
+        ]
+        highlights = self.build_highlights(all_view_items, language)
+        return DailySummaryView(
+            groups=groups,
+            item_count=len(items),
+            highlights=highlights,
+        )
+
+    @staticmethod
+    def build_highlights(
+        view_items: List[SummaryItemView],
+        language: str,
+        limit: int = HIGHLIGHTS_LIMIT,
+    ) -> List[SummaryHighlightGroup]:
+        """Rank items into Top Highlights sub-boards (GitHub, X, Hot News)."""
+        labels = LABELS.get(language, LABELS["en"])
+        highlights: List[SummaryHighlightGroup] = []
+
+        # 1. Top starred GitHub projects
+        gh_candidates = []
+        for view_item in view_items:
+            if view_item.item.source_type not in _GITHUB_SOURCES:
+                continue
+            metrics = extract_item_metrics(view_item.item)
+            stars_total = metrics.get("stars_total", 0)
+            stars_today = metrics.get("stars_today", 0)
+            stars_gained = metrics.get("stars_gained", 0)
+            if not (stars_total or stars_today or stars_gained):
+                continue
+            delta = stars_today or stars_gained
+            if stars_total and delta:
+                metric_text = f"\u2b50 {_format_count(stars_total)} (+{_format_count(delta)})"
+            elif stars_total:
+                metric_text = f"\u2b50 {_format_count(stars_total)}"
+            elif stars_today:
+                metric_text = f"\u2b50 +{_format_count(stars_today)} {labels['today']}"
+            else:
+                metric_text = f"\u2b50 +{_format_count(stars_gained)}"
+            sort_key = (stars_total, delta, _score_value(view_item.score))
+            gh_candidates.append(
+                (
+                    sort_key,
+                    SummaryHighlightItem(
+                        item_view=view_item,
+                        metric_text=metric_text,
+                        metric_kind="stars",
+                        metric_value=float(stars_total or delta),
+                    ),
+                )
+            )
+        if gh_candidates:
+            gh_candidates.sort(key=lambda entry: entry[0], reverse=True)
+            highlights.append(
+                SummaryHighlightGroup(
+                    id="github",
+                    title=labels["highlights_github"],
+                    items=[entry[1] for entry in gh_candidates[:limit]],
+                )
+            )
+
+        # 2. Most liked X / Twitter posts
+        tw_candidates = []
+        for view_item in view_items:
+            if view_item.item.source_type not in _TWITTER_SOURCES:
+                continue
+            metrics = extract_item_metrics(view_item.item)
+            likes = metrics.get("likes", 0)
+            retweets = metrics.get("retweets", 0)
+            replies = metrics.get("replies", 0)
+            if not (likes or retweets):
+                continue
+            parts = []
+            if likes:
+                parts.append(f"\u2764\ufe0f {_format_count(likes)}")
+            if retweets:
+                parts.append(f"\U0001f501 {_format_count(retweets)}")
+            sort_key = (likes, retweets, replies, _score_value(view_item.score))
+            tw_candidates.append(
+                (
+                    sort_key,
+                    SummaryHighlightItem(
+                        item_view=view_item,
+                        metric_text=" \u00b7 ".join(parts),
+                        metric_kind="likes",
+                        metric_value=float(likes or retweets),
+                    ),
+                )
+            )
+        if tw_candidates:
+            tw_candidates.sort(key=lambda entry: entry[0], reverse=True)
+            highlights.append(
+                SummaryHighlightGroup(
+                    id="twitter",
+                    title=labels["highlights_twitter"],
+                    items=[entry[1] for entry in tw_candidates[:limit]],
+                )
+            )
+
+        # 3. Top news / community discussions
+        news_candidates = []
+        for view_item in view_items:
+            if view_item.item.source_type not in _NEWS_SOURCES:
+                continue
+            metrics = extract_item_metrics(view_item.item)
+            upvotes = metrics.get("upvotes", 0)
+            comments = metrics.get("comments", 0)
+            ai_score = _score_value(view_item.score)
+            if upvotes:
+                metric_text = f"\u25b2 {_format_count(upvotes)}"
+                if comments:
+                    metric_text += f" \u00b7 \U0001f4ac {_format_count(comments)}"
+                metric_kind = "upvotes"
+                metric_value = float(upvotes)
+            elif view_item.score != "?":
+                metric_text = f"\u2b50\ufe0f {view_item.score}/10"
+                metric_kind = "score"
+                metric_value = ai_score
+            else:
+                metric_text = ""
+                metric_kind = "score"
+                metric_value = 0.0
+            sort_key = (1 if upvotes else 0, upvotes, ai_score)
+            news_candidates.append(
+                (
+                    sort_key,
+                    SummaryHighlightItem(
+                        item_view=view_item,
+                        metric_text=metric_text,
+                        metric_kind=metric_kind,
+                        metric_value=metric_value,
+                    ),
+                )
+            )
+        if news_candidates:
+            news_candidates.sort(key=lambda entry: entry[0], reverse=True)
+            highlights.append(
+                SummaryHighlightGroup(
+                    id="news",
+                    title=labels["highlights_news"],
+                    items=[entry[1] for entry in news_candidates[:limit]],
+                )
+            )
+
+        return highlights
+
+    @staticmethod
+    def format_highlights_markdown(
+        highlights: List[SummaryHighlightGroup],
+        language: str,
+        *,
+        use_external_urls: bool = False,
+        heading_level: int = 2,
+    ) -> str:
+        """Render highlight boards as Markdown."""
+        if not highlights:
+            return ""
+        labels = LABELS.get(language, LABELS["en"])
+        section_title = _escape_markdown(labels["highlights"])
+        if language == "zh":
+            section_title = _pangu(section_title)
+
+        lines = [f"{'#' * heading_level} {section_title}"]
+        sub_heading = "#" * min(heading_level + 1, 6)
+        for group in highlights:
+            group_title = _escape_markdown(group.title)
+            if language == "zh":
+                group_title = _pangu(group_title)
+            lines.extend(["", f"{sub_heading} {group_title}", ""])
+            for idx, entry in enumerate(group.items, start=1):
+                view_item = entry.item_view
+                title = _escape_markdown(view_item.title)
+                if language == "zh":
+                    title = _pangu(title)
+                if use_external_urls:
+                    url = _safe_url(view_item.item.url)
+                    title_link = f"[{title}]({url})" if url else title
+                else:
+                    title_link = f"[{title}](#{view_item.anchor_id})"
+                suffix = f" \u00b7 {entry.metric_text}" if entry.metric_text else ""
+                lines.append(f"{idx}. {title_link}{suffix}")
+
+        return normalize_language("\n".join(lines), language)
 
     @staticmethod
     def _item_anchor(profile_id: str, index: int) -> str:
@@ -271,7 +570,11 @@ class DailySummarizer:
             )
 
         toc = "\n\n".join(toc_sections) + "\n\n---\n\n"
-        return normalize_language(header + toc + "".join(body_sections), language)
+        highlights_md = self.format_highlights_markdown(view.highlights, language)
+        highlights_section = f"{highlights_md}\n\n---\n\n" if highlights_md else ""
+        return normalize_language(
+            header + toc + highlights_section + "".join(body_sections), language
+        )
 
     def generate_webhook_overview(
         self,

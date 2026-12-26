@@ -282,14 +282,297 @@
   }
 
   /**
+   * 首页「热门榜单」：把最近一周的 post.items 按稳定 id 去重后分别排出
+   * GitHub Star 最多 / X 点赞最多 / 热门新闻 各 Top 5。
+   */
+  var HIGHLIGHTS_LIMIT = 5;
+  var GITHUB_SOURCES = { github: true, ossinsight: true };
+  var TWITTER_SOURCES = { twitter: true };
+  var NEWS_SOURCES = {
+    hackernews: true,
+    reddit: true,
+    rss: true,
+    gdelt: true,
+    google_news: true,
+    telegram: true,
+    openbb: true,
+  };
+
+  function formatCompactCount(n) {
+    if (n >= 1000000) {
+      var m = n / 1000000;
+      return (m >= 100 || m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)) + 'M';
+    }
+    if (n >= 1000) {
+      var k = n / 1000;
+      return (k >= 100 || k % 1 === 0 ? k.toFixed(0) : k.toFixed(1)) + 'k';
+    }
+    return String(n);
+  }
+
+  function toPositiveInt(v) {
+    if (typeof v === 'number' && isFinite(v) && v > 0) return Math.floor(v);
+    if (typeof v === 'string') {
+      var cleaned = v.replace(/,/g, '').trim();
+      if (/^\d+$/.test(cleaned)) {
+        var parsed = parseInt(cleaned, 10);
+        return parsed > 0 ? parsed : 0;
+      }
+    }
+    return 0;
+  }
+
+  function numericScore(v) {
+    return typeof v === 'number' && isFinite(v) ? v : -1;
+  }
+
+  function inferSource(item) {
+    if (item && typeof item.source === 'string' && item.source) {
+      return item.source.toLowerCase();
+    }
+    if (item && typeof item.key === 'string' && item.key.indexOf(':') > 0) {
+      return item.key.split(':')[0].toLowerCase();
+    }
+    return '';
+  }
+
+  function compareTuples(a, b) {
+    for (var i = 0; i < a.length; i += 1) {
+      if (a[i] !== b[i]) return b[i] - a[i];
+    }
+    return 0;
+  }
+
+  function safeLocalOrHttpUrl(raw) {
+    if (typeof raw !== 'string') return '';
+    var trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (trimmed.charAt(0) === '/' && trimmed.charAt(1) !== '/') return trimmed;
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    return '';
+  }
+
+  function scoreTier(score) {
+    if (score >= 9) return 'high';
+    if (score >= 7) return 'good';
+    if (score >= 5) return 'mid';
+    return 'low';
+  }
+
+  function renderHighlightsBoard(container, posts, lang) {
+    var labels = lang === 'en'
+      ? {
+          github: 'Top Starred GitHub',
+          twitter: 'Most Liked on X',
+          news: 'Top News',
+          today: 'today',
+          emptyAll: 'No highlight items yet.',
+          emptyBoard: 'No data yet',
+        }
+      : {
+          github: 'GitHub Star 最多',
+          twitter: 'X 点赞最多',
+          news: '热门新闻',
+          today: '今日',
+          emptyAll: '暂无内容',
+          emptyBoard: '暂无数据',
+        };
+
+    var byKey = { github: {}, twitter: {}, news: {} };
+    posts.forEach(function (post) {
+      if (!post || !Array.isArray(post.items)) return;
+      var postUrl = safeLocalOrHttpUrl(post.url || '');
+      var postDate = typeof post.date === 'string' ? post.date : '';
+      post.items.forEach(function (item) {
+        if (!item || typeof item.title !== 'string') return;
+        var source = inferSource(item);
+        var metrics = item.metrics && typeof item.metrics === 'object' ? item.metrics : {};
+        var key = String(item.key || item.title).trim().toLowerCase();
+        var score = numericScore(item.score);
+        var anchor = typeof item.anchor === 'string' ? item.anchor : '';
+        var href = postUrl && anchor ? postUrl + '#' + anchor : postUrl;
+
+        var record = null;
+        var bucket = null;
+        if (GITHUB_SOURCES[source]) {
+          var starsTotal = toPositiveInt(metrics.stars_total);
+          var starsToday = toPositiveInt(metrics.stars_today);
+          var starsGained = toPositiveInt(metrics.stars_gained);
+          var delta = starsToday || starsGained;
+          if (!starsTotal && !delta) return;
+          var starText;
+          if (starsTotal && delta) {
+            starText = '⭐ ' + formatCompactCount(starsTotal) + ' (+' + formatCompactCount(delta) + ')';
+          } else if (starsTotal) {
+            starText = '⭐ ' + formatCompactCount(starsTotal);
+          } else if (starsToday) {
+            starText = '⭐ +' + formatCompactCount(starsToday) + ' ' + labels.today;
+          } else {
+            starText = '⭐ +' + formatCompactCount(starsGained);
+          }
+          bucket = 'github';
+          record = {
+            title: item.title,
+            href: href,
+            date: postDate,
+            metricText: starText,
+            sortKey: [starsTotal, delta, score],
+          };
+        } else if (TWITTER_SOURCES[source]) {
+          var likes = toPositiveInt(metrics.likes);
+          var retweets = toPositiveInt(metrics.retweets);
+          var replies = toPositiveInt(metrics.replies);
+          if (!likes && !retweets) return;
+          var parts = [];
+          if (likes) parts.push('❤️ ' + formatCompactCount(likes));
+          if (retweets) parts.push('🔁 ' + formatCompactCount(retweets));
+          bucket = 'twitter';
+          record = {
+            title: item.title,
+            href: href,
+            date: postDate,
+            metricText: parts.join(' · '),
+            sortKey: [likes, retweets, replies, score],
+          };
+        } else if (NEWS_SOURCES[source]) {
+          var upvotes = toPositiveInt(metrics.upvotes);
+          var comments = toPositiveInt(metrics.comments);
+          var metricText = '';
+          var scoreBadge = null;
+          if (upvotes) {
+            metricText = '▲ ' + formatCompactCount(upvotes);
+            if (comments) metricText += ' · 💬 ' + formatCompactCount(comments);
+          } else if (score >= 0) {
+            scoreBadge = String(item.score);
+          }
+          bucket = 'news';
+          record = {
+            title: item.title,
+            href: href,
+            date: postDate,
+            metricText: metricText,
+            scoreBadge: scoreBadge,
+            scoreValue: score,
+            sortKey: [upvotes > 0 ? 1 : 0, upvotes, score],
+          };
+        }
+        if (!bucket || !record) return;
+
+        var prev = byKey[bucket][key];
+        if (!prev || compareTuples(record.sortKey, prev.sortKey) < 0) {
+          byKey[bucket][key] = record;
+        }
+      });
+    });
+
+    function sortedList(bucket) {
+      return Object.keys(byKey[bucket])
+        .map(function (k) { return byKey[bucket][k]; })
+        .sort(function (a, b) { return compareTuples(a.sortKey, b.sortKey); })
+        .slice(0, HIGHLIGHTS_LIMIT);
+    }
+
+    var boards = [
+      { id: 'github', title: labels.github, items: sortedList('github') },
+      { id: 'twitter', title: labels.twitter, items: sortedList('twitter') },
+      { id: 'news', title: labels.news, items: sortedList('news') },
+    ];
+    var nonEmptyTotal = boards.reduce(function (acc, b) { return acc + b.items.length; }, 0);
+    if (!nonEmptyTotal) return;
+
+    var grid = document.createElement('div');
+    grid.className = 'hz-highlights-grid';
+
+    boards.forEach(function (board) {
+      var card = document.createElement('section');
+      card.className = 'hz-highlight-card';
+      card.setAttribute('data-board', board.id);
+
+      var heading = document.createElement('h3');
+      heading.textContent = board.title;
+      card.appendChild(heading);
+
+      if (!board.items.length) {
+        var empty = document.createElement('p');
+        empty.className = 'hz-highlight-empty';
+        empty.textContent = labels.emptyBoard;
+        card.appendChild(empty);
+      } else {
+        var list = document.createElement('ol');
+        list.className = 'hz-highlights-list';
+        board.items.forEach(function (entry) {
+          var li = document.createElement('li');
+          if (entry.href) {
+            var a = document.createElement('a');
+            a.href = entry.href;
+            a.textContent = entry.title;
+            li.appendChild(a);
+          } else {
+            var span = document.createElement('span');
+            span.textContent = entry.title;
+            li.appendChild(span);
+          }
+
+          var meta = document.createElement('span');
+          meta.className = 'hz-highlight-meta';
+          if (entry.metricText) {
+            var badge = document.createElement('span');
+            badge.className = 'hz-metric-badge';
+            badge.textContent = entry.metricText;
+            meta.appendChild(badge);
+          } else if (entry.scoreBadge) {
+            var sBadge = document.createElement('span');
+            sBadge.className = 'score-badge';
+            sBadge.setAttribute('data-tier', scoreTier(entry.scoreValue));
+            sBadge.textContent = entry.scoreBadge;
+            meta.appendChild(sBadge);
+          }
+          if (entry.date) {
+            var dateSpan = document.createElement('span');
+            dateSpan.className = 'hz-highlight-date';
+            dateSpan.textContent = entry.date;
+            meta.appendChild(dateSpan);
+          }
+          li.appendChild(meta);
+          list.appendChild(li);
+        });
+        card.appendChild(list);
+      }
+
+      grid.appendChild(card);
+    });
+
+    var placeholder = container.querySelector('.hz-highlights-empty');
+    if (placeholder) placeholder.parentNode.removeChild(placeholder);
+    container.appendChild(grid);
+  }
+
+  function setupHighlights() {
+    var containers = document.querySelectorAll('[data-hz-highlights]');
+    containers.forEach(function (container) {
+      var script = container.querySelector('.hz-highlights-data');
+      if (!script) return;
+      var posts;
+      try {
+        posts = JSON.parse(script.textContent || '[]');
+      } catch (err) {
+        return;
+      }
+      if (!Array.isArray(posts) || !posts.length) return;
+      var lang = container.getAttribute('data-lang') === 'en' ? 'en' : 'zh';
+      renderHighlightsBoard(container, posts, lang);
+    });
+  }
+
+  /**
    * 新标签页打开：
    * - 日报正文里的条目标题、「参考链接」都是外链，别把日报顶掉；
-   * - 首页「近期消息」的标题同理，留着列表继续翻。
+   * - 首页「近期消息」「热门榜单」的标题同理，留着列表继续翻。
    */
   function setupOpenInNewTab() {
     var root = document.querySelector('.main-content');
     if (!root) return;
-    var selectors = ['.hz-recent-list a[href]'];
+    var selectors = ['.hz-recent-list a[href]', '.hz-highlights-list a[href]'];
     if (root.querySelector('a[id^="item-"]')) selectors.push('a[href^="http"]');
     root.querySelectorAll(selectors.join(', ')).forEach(function (link) {
       link.setAttribute('target', '_blank');
@@ -398,6 +681,7 @@
     processScoreBadges();
     markSemanticElements();
     setupDigestLayout();
+    setupHighlights();
     setupAnchorLinks();
     setupOpenInNewTab();
     setupLanguageToggle();

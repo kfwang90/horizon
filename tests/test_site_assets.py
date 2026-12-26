@@ -39,5 +39,17 @@ def test_anchor_click_is_handled_by_the_page():
 def test_item_titles_open_in_a_new_tab():
     assert "function setupOpenInNewTab" in JS
     assert "'.hz-recent-list a[href]'" in JS
+    assert "'.hz-highlights-list a[href]'" in JS
     assert "'_blank'" in JS
     assert "'noopener'" in JS
+
+
+def test_highlights_section_and_assets():
+    index_md = (ROOT / "docs" / "index.md").read_text(encoding="utf-8")
+    assert 'id="highlights-zh"' in index_md
+    assert 'id="highlights-en"' in index_md
+    assert "data-hz-highlights" in index_md
+    assert 'replace: "</", "<\\/"' in index_md
+    assert "function setupHighlights" in JS
+    assert ".hz-highlights-grid" in CSS
+    assert ".hz-highlight-card" in CSS

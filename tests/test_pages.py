@@ -103,7 +103,30 @@ def test_recent_items_follow_group_order_and_language_titles():
     ]
     assert recent[0]["score"] == 8.0
     assert recent[0]["key"] == "github:item-2"
-    assert set(recent[0]) == {"key", "title", "anchor", "section", "score"}
+    assert recent[0]["source"] == "github"
+    assert set(recent[0]) == {"key", "title", "anchor", "section", "score", "source"}
+
+
+def test_recent_items_include_positive_engagement_metrics():
+    summarizer = DailySummarizer(profile_names=PROFILE_NAMES)
+    gh_item = _make_item(1, "gh-trending", "Starred Repo")
+    gh_item.metadata["stars_total"] = 12345
+    gh_item.metadata["stars_today"] = 456
+    tw_item = _make_item(2, "ai-news", "Hot Tweet")
+    tw_item.source_type = SourceType.TWITTER
+    tw_item.metadata["favorite_count"] = 980
+    tw_item.metadata["retweet_count"] = 0  # non-positive omitted
+
+    recent = recent_items(summarizer.build_view([gh_item, tw_item], "zh"))
+
+    by_key = {entry["key"]: entry for entry in recent}
+    assert by_key["github:item-1"]["source"] == "github"
+    assert by_key["github:item-1"]["metrics"] == {
+        "stars_total": 12345,
+        "stars_today": 456,
+    }
+    assert by_key["github:item-2"]["source"] == "twitter"
+    assert by_key["github:item-2"]["metrics"] == {"likes": 980}
 
 
 def test_recent_items_use_requested_language():

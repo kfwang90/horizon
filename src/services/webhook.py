@@ -388,15 +388,23 @@ class WebhookNotifier:
         summarizer: DailySummarizer,
     ) -> dict[str, Any]:
         """Build a single Feishu Card JSON 2.0 message with collapsed item details."""
+        view = summarizer.build_view(important_items, lang)
         overview = self._build_feishu_collapsible_overview(
             item_count=len(important_items),
             all_items_count=all_items_count,
             date=date,
             lang=lang,
         )
+        highlights_md = summarizer.format_highlights_markdown(
+            view.highlights,
+            lang,
+            use_external_urls=True,
+            heading_level=3,
+        )
+        if highlights_md:
+            overview = f"{overview}\n\n---\n\n{highlights_md}"
         elements: list[dict[str, Any]] = [_markdown(overview)]
 
-        view = summarizer.build_view(important_items, lang)
         for group in view.groups:
             elements.append(_markdown(f"## {group.name}"))
             for view_item in group.items:

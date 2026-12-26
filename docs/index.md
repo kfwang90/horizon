@@ -18,6 +18,15 @@ title: Horizon 每日速递
   {% endfor %}
 </ul>
 
+<h2 id="highlights-zh">热门榜单</h2>
+
+<p class="hz-recent-hint">最近一周条目去重后按热度排行（Top 5），点标题跳到当日速递里的点评。</p>
+
+<div class="hz-highlights" data-hz-highlights data-lang="zh">
+<script type="application/json" class="hz-highlights-data">[{% assign hz_hl_first = true %}{% for post in zh_posts limit:7 %}{% if post.items %}{% unless hz_hl_first %},{% endunless %}{% assign hz_hl_first = false %}{"date":{{ post.date | date: "%m-%d" | jsonify }},"url":{{ post.url | relative_url | jsonify }},"items":{{ post.items | jsonify | replace: "</", "<\/" }}}{% endif %}{% endfor %}]</script>
+<p class="hz-highlights-empty"><em>暂无内容</em></p>
+</div>
+
 <h2 id="recent-zh">近期消息</h2>
 
 <p class="hz-recent-hint">最近一周条目合并去重后的最新 30 条，点标题跳到当日速递里的点评。</p>
@@ -59,6 +68,15 @@ title: Horizon 每日速递
     <li><em>No posts yet</em></li>
   {% endfor %}
 </ul>
+
+<h2 id="highlights-en">Top Highlights</h2>
+
+<p class="hz-recent-hint">Top 5 from the last week, deduplicated and ranked by engagement. Click a title to jump to its write-up.</p>
+
+<div class="hz-highlights" data-hz-highlights data-lang="en">
+<script type="application/json" class="hz-highlights-data">[{% assign hz_hl_first = true %}{% for post in en_posts limit:7 %}{% if post.items %}{% unless hz_hl_first %},{% endunless %}{% assign hz_hl_first = false %}{"date":{{ post.date | date: "%m-%d" | jsonify }},"url":{{ post.url | relative_url | jsonify }},"items":{{ post.items | jsonify | replace: "</", "<\/" }}}{% endif %}{% endfor %}]</script>
+<p class="hz-highlights-empty"><em>No posts yet</em></p>
+</div>
 
 <h2 id="recent-en">Recent items</h2>
 
