@@ -211,7 +211,7 @@
   white-space: nowrap;
 }
 
-/* ===== 首页「热门榜单」：GitHub Star / X 点赞 / 热门新闻 Top 5 ===== */
+/* ===== 首页「热门榜单」：GitHub Star / X 点赞 / 热门新闻 Top 50（默认展示 5 条）===== */
 .hz-highlights { margin: 12px 0 24px; }
 
 .hz-highlights-grid {
@@ -251,6 +251,13 @@
 }
 
 .hz-highlights-list li:last-child { margin-bottom: 0; }
+.hz-highlights-list li.hz-hidden { display: none; }
+
+.hz-highlight-card .hz-more {
+  margin: 12px 0 0;
+  padding: 7px 10px;
+  font-size: 12.5px;
+}
 
 .hz-highlight-meta {
   display: flex;
