@@ -186,7 +186,8 @@ def test_fetch_top_twitter_falls_back_to_fx_profile_timelines(monkeypatch):
     since_ts = int((now.timestamp())) - 3600
 
     def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.host == "api.fxtwitter.com"
+        if request.url.host != "api.fxtwitter.com":
+            return httpx.Response(404)
         handle = request.url.path.split("/")[3]
         if handle == "empty":
             return httpx.Response(204)
@@ -254,6 +255,105 @@ def test_fetch_top_twitter_falls_back_to_fx_profile_timelines(monkeypatch):
     assert [e.key for e in entries] == ["twitter:highlights:222"]
     assert entries[0].metric_text == "❤️ 5.2k · 🔁 120"
     assert entries[0].title == "@author: Fresh liked post"
+
+
+def test_fetch_top_twitter_falls_back_to_nitter_profiles(monkeypatch):
+    monkeypatch.delenv("APIFY_TOKEN", raising=False)
+    now = datetime(2026, 12, 29, 6, 0, tzinfo=timezone.utc)
+    nitter_html = """<!DOCTYPE html><html><body><div class="timeline">
+      <div class="timeline-item">
+        <a class="tweet-link" href="/author/status/222#m"></a>
+        <div class="tweet-body">
+          <div class="tweet-header"><div class="fullname-and-username">
+            <a class="fullname" href="/author">Author Name</a>
+            <a class="username" href="/author">@author</a>
+            <span class="tweet-date"><a href="/author/status/222#m" title="Dec 29, 2026 · 3:59 AM UTC">29 Dec 2026</a></span>
+          </div></div>
+          <div class="tweet-content media-body">Fresh &amp; liked<br>post</div>
+          <div class="tweet-stats">
+            <span class="tweet-stat"><div class="icon-container"><span class="icon-comment"></span> 8</div></span>
+            <a class="tweet-stat" href="/author/status/222/retweets"><div class="icon-container"><span class="icon-retweet"></span> 1,234</div></a>
+            <a class="tweet-stat" href="/author/status/222/quotes"><div class="icon-container"><span class="icon-quote"></span> 10</div></a>
+            <span class="tweet-stat"><div class="icon-container"><span class="icon-heart"></span> 5,678</div></span>
+          </div>
+        </div>
+      </div>
+      <div class="timeline-item">
+        <a class="tweet-link" href="/author/status/111#m"></a>
+        <div class="tweet-body">
+          <div class="tweet-header"><div class="fullname-and-username">
+            <a class="fullname" href="/author">Author Name</a>
+            <a class="username" href="/author">@author</a>
+            <span class="tweet-date"><a href="/author/status/111#m" title="Dec 29, 2026 · 2:00 AM UTC">29 Dec 2026</a></span>
+          </div></div>
+          <div class="tweet-content media-body">Already in recent</div>
+          <div class="tweet-stats"><span class="tweet-stat"><div class="icon-container"><span class="icon-heart"></span> 9,999</div></span></div>
+        </div>
+      </div>
+      <div class="timeline-item">
+        <a class="tweet-link" href="/author/status/333#m"></a>
+        <div class="tweet-body">
+          <div class="tweet-header"><div class="fullname-and-username">
+            <a class="fullname" href="/author">Author Name</a>
+            <a class="username" href="/author">@author</a>
+            <span class="tweet-date"><a href="/author/status/333#m" title="Dec 29, 2026 · 1:00 AM UTC">29 Dec 2026</a></span>
+          </div></div>
+          <div class="tweet-content media-body">No engagement</div>
+          <div class="tweet-stats"><span class="tweet-stat"><div class="icon-container"><span class="icon-heart"></span> 0</div></span></div>
+        </div>
+      </div>
+      <div class="timeline-item">
+        <a class="tweet-link" href="/author/status/444#m"></a>
+        <div class="tweet-body">
+          <div class="tweet-header"><div class="fullname-and-username">
+            <a class="fullname" href="/author">Author Name</a>
+            <a class="username" href="/author">@author</a>
+            <span class="tweet-date"><a href="/author/status/444#m" title="Jul 10, 2020 · 3:06 AM UTC">10 Jul 2020</a></span>
+          </div></div>
+          <div class="tweet-content media-body">Pinned old tweet</div>
+          <div class="tweet-stats"><span class="tweet-stat"><div class="icon-container"><span class="icon-heart"></span> 50,000</div></span></div>
+        </div>
+      </div>
+    </div></body></html>"""
+    requested_hosts = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.fxtwitter.com":
+            return httpx.Response(500, json={"code": 500, "results": []})
+        requested_hosts.append(request.url.host)
+        if request.url.host == "nitter.cf":
+            return httpx.Response(503)
+        if request.url.path.endswith("/author"):
+            return httpx.Response(200, text=nitter_html)
+        return httpx.Response(404)
+
+    recent = [
+        _recent_item(
+            "twitter:tweet:111",
+            SourceType.TWITTER,
+            "https://twitter.com/author/status/111",
+            tweet_id="111",
+        )
+    ]
+
+    async def _run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            fetcher = HighlightsFetcher(
+                HighlightsConfig(limit=3, twitter_fallback_users=["author"]),
+                twitter_config=TwitterConfig(enabled=True, mode="apify", users=[]),
+            )
+            return await fetcher.fetch_top_twitter(
+                client, ExclusionSet.from_items(recent), date="2026-12-29", now=now
+            )
+
+    entries = asyncio.run(_run())
+    assert "nitter.cf" in requested_hosts
+    assert [e.key for e in entries] == ["twitter:highlights:222"]
+    assert entries[0].title == "@author: Fresh & liked post"
+    assert entries[0].author == "Author Name"
+    assert entries[0].metric_text == "❤️ 5.7k · 🔁 1.2k"
+    assert entries[0].metrics == {"likes": 5678, "retweets": 1234, "replies": 8}
+    assert entries[0].date == "12-29"
 
 
 def test_fetch_top_news_ranks_hn_by_score_and_excludes_recent():
