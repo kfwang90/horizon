@@ -53,6 +53,10 @@ _NITTER_HOSTS = (
     "https://xcopy.uk",
 )
 _NITTER_MAX_HOST_ATTEMPTS = 3
+# Public profile timelines are not a global search feed, so a 72-hour window
+# often contains too few posts across the curated accounts. Widen the fallback
+# window (config lookback still wins if it is longer) so the board can hold 50.
+_PUBLIC_FALLBACK_MIN_LOOKBACK_HOURS = 7 * 24
 _PUBLIC_TWITTER_USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -770,7 +774,12 @@ class HighlightsFetcher:
         handles = self._public_twitter_handles()
         if not handles:
             return []
-        since = now - timedelta(hours=self.config.twitter_lookback_hours)
+        since = now - timedelta(
+            hours=max(
+                self.config.twitter_lookback_hours,
+                _PUBLIC_FALLBACK_MIN_LOOKBACK_HOURS,
+            )
+        )
         semaphore = asyncio.Semaphore(4)
 
         async def _get_profile(index: int, handle: str) -> List[Dict[str, Any]]:
@@ -859,7 +868,12 @@ class HighlightsFetcher:
         if not handles:
             return []
 
-        since = now - timedelta(hours=self.config.twitter_lookback_hours)
+        since = now - timedelta(
+            hours=max(
+                self.config.twitter_lookback_hours,
+                _PUBLIC_FALLBACK_MIN_LOOKBACK_HOURS,
+            )
+        )
         since_ts = int(since.timestamp())
 
         async def _get_timeline(handle: str) -> List[dict]:

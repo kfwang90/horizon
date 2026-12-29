@@ -221,7 +221,7 @@ def test_fetch_top_twitter_falls_back_to_fx_profile_timelines(monkeypatch):
                             "id": "333",
                             "url": "https://x.com/author/status/333",
                             "text": "Older post",
-                            "created_timestamp": since_ts - 5 * 24 * 3600,
+                            "created_timestamp": since_ts - 10 * 24 * 3600,
                             "likes": 99999,
                             "reposts": 1,
                             "replies": 0,
