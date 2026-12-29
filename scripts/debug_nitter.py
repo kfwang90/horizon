@@ -5,9 +5,13 @@ from datetime import datetime, timezone
 
 import httpx
 
-from src.models import TwitterConfig
-from src.services.highlights import ExclusionSet, HighlightsFetcher
-from src.models import HighlightsConfig
+from src.models import HighlightsConfig, TwitterConfig
+from src.services.highlights import (
+    ExclusionSet,
+    HighlightsFetcher,
+    _PUBLIC_TWITTER_USER_AGENT,
+    _parse_nitter_profile_html,
+)
 
 
 async def main():
@@ -15,40 +19,55 @@ async def main():
     highlights_cfg = HighlightsConfig(**cfg.get("highlights", {}))
     tw_cfg = TwitterConfig(**cfg.get("sources", {}).get("twitter", {}))
     os.environ.pop("APIFY_TOKEN", None)
+    now = datetime.now(timezone.utc)
+    since = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    from datetime import timedelta
+    since = now - timedelta(hours=highlights_cfg.twitter_lookback_hours)
+    fetcher = HighlightsFetcher(highlights_cfg, twitter_config=tw_cfg)
+    handles = fetcher._public_twitter_handles()
+    per_handle = {}
     async with httpx.AsyncClient(timeout=30.0) as client:
-        fetcher = HighlightsFetcher(highlights_cfg, twitter_config=tw_cfg)
-        now = datetime.now(timezone.utc)
-        entries = await fetcher.fetch_top_twitter(
+        entries = await fetcher._fetch_top_twitter_nitter(
             client, ExclusionSet(), date=now.strftime("%Y-%m-%d"), now=now
         )
-        nitter_entries = await fetcher._fetch_top_twitter_nitter(
-            client, ExclusionSet(), date=now.strftime("%Y-%m-%d"), now=now
-        )
+        for handle in handles:
+            try:
+                resp = await client.get(
+                    f"https://nitter.cf/{handle}",
+                    headers={"User-Agent": _PUBLIC_TWITTER_USER_AGENT},
+                    timeout=20.0,
+                )
+                rows = _parse_nitter_profile_html(resp.text) if resp.status_code == 200 else []
+                info = {
+                    "status": resp.status_code,
+                    "len": len(resp.text),
+                    "rows": len(rows),
+                    "recent": sum(1 for r in rows if r["published_at"] >= since),
+                    "with_engagement": sum(
+                        1 for r in rows
+                        if r["published_at"] >= since and (r["likes"] or r["retweets"])
+                    ),
+                    "dates": [r["published_at"].isoformat() for r in rows[:3]],
+                    "sample_title": (rows[0]["text"][:80] if rows else None),
+                    "sample_likes": (rows[0]["likes"] if rows else None),
+                }
+            except Exception as exc:
+                info = {"error": repr(exc)}
+            per_handle[handle] = info
     out = {
         "now": now.isoformat(),
-        "fallback_count": len(entries),
-        "nitter_count": len(nitter_entries),
-        "nitter_entries": [
-            {
-                "title": e.title,
-                "url": e.url,
-                "author": e.author,
-                "date": e.date,
-                "metric_text": e.metric_text,
-                "metrics": e.metrics,
-            }
-            for e in nitter_entries[:10]
-        ],
+        "since": since.isoformat(),
+        "handles": handles,
+        "count": len(entries),
+        "per_handle": per_handle,
         "entries": [
             {
                 "title": e.title,
                 "url": e.url,
-                "author": e.author,
                 "date": e.date,
                 "metric_text": e.metric_text,
-                "metrics": e.metrics,
             }
-            for e in entries[:10]
+            for e in entries[:20]
         ],
     }
     with open("nitter-debug.json", "w", encoding="utf-8") as fh:
