@@ -357,11 +357,11 @@
   },
   "highlights": {
     "enabled": true,
-    "limit": 5,
+    "limit": 50,
     "github_query": "stars:>10000",
     "twitter_query": "(AI OR GitHub OR tech) min_faves:500",
     "twitter_lookback_hours": 72,
-    "hackernews_top_stories": 60,
+    "hackernews_top_stories": 100,
     "exclude_recent": true
   },
   "webhook": {

@@ -5,6 +5,9 @@ on:
     # GitHub scheduled workflows use UTC. 23:00 UTC is 07:00 Asia/Shanghai.
     - cron: '15 23 * * *'
   workflow_dispatch:      # Allow manual trigger
+  push:
+    tags:
+      - 'deploy-*'        # git tag deploy-YYYYMMDD && git push origin deploy-YYYYMMDD
 
 jobs:
   daily-summary:

@@ -423,7 +423,10 @@ class HighlightsFetcher:
             "source_mode": "search",
             "search_query": self.config.twitter_query,
             "search_sort": "Top",
-            "max_items": max(25, self.config.limit * 6),
+            # The Scweet actor requires max_items >= 100. Asking for fewer is
+            # rejected (or silently returns nothing), which used to leave the
+            # X board empty for the default limit of 5.
+            "max_items": max(100, self.config.limit * 6),
             "since": since.strftime("%Y-%m-%d"),
             "until": ref_now.strftime("%Y-%m-%d"),
         }

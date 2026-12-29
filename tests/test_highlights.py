@@ -95,6 +95,12 @@ def test_fetch_top_github_orders_by_stars_and_excludes_recent():
     assert entries[0].metrics == {"stars_total": 412000, "forks_total": 39000}
 
 
+def test_highlights_config_defaults_to_50_items():
+    config = HighlightsConfig()
+    assert config.limit == 50
+    assert config.hackernews_top_stories >= 100
+
+
 def test_fetch_top_twitter_uses_top_sort_and_excludes_recent_across_domains(monkeypatch):
     monkeypatch.setenv("APIFY_TOKEN", "fake-token")
     now = datetime.now(timezone.utc)
@@ -105,6 +111,7 @@ def test_fetch_top_twitter_uses_top_sort_and_excludes_recent_across_domains(monk
             body = json.loads(request.content)
             assert body["source_mode"] == "search"
             assert body["search_sort"] == "Top"
+            assert body["max_items"] >= 100
             return httpx.Response(200, json={"data": {"id": "run1", "defaultDatasetId": "ds1"}})
         if "/actor-runs/" in request.url.path:
             return httpx.Response(200, json={"data": {"status": "SUCCEEDED"}})

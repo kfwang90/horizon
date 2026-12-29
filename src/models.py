@@ -690,11 +690,11 @@ class HighlightsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = True
-    limit: int = Field(default=5, gt=0, le=20)
+    limit: int = Field(default=50, gt=0, le=100)
     github_query: str = "stars:>10000"
     twitter_query: str = "(AI OR GitHub OR tech) min_faves:500"
     twitter_lookback_hours: int = Field(default=72, gt=0, le=720)
-    hackernews_top_stories: int = Field(default=60, gt=0, le=200)
+    hackernews_top_stories: int = Field(default=100, gt=0, le=200)
     exclude_recent: bool = True
 
 

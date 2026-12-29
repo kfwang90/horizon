@@ -60,3 +60,20 @@ def test_highlights_section_and_assets():
     assert "hz_hl and (" not in index_md
     assert ".hz-highlights-grid" in CSS
     assert ".hz-highlight-card" in CSS
+
+
+def test_highlights_render_50_items_and_paginate_by_5():
+    index_md = (ROOT / "docs" / "index.md").read_text(encoding="utf-8")
+    assert "limit:5 %}" not in index_md
+    assert index_md.count("limit:50 %}") == 6
+    assert index_md.count("forloop.index > 5") == 6
+    # 只保留「近期消息」下的两条提示，热门榜单下的说明已移除
+    assert index_md.count("hz-recent-hint") == 2
+    assert "独立实时查询" not in index_md
+    assert "Fetched independently" not in index_md
+    assert "Top 5" not in index_md
+    assert "hz-highlights-list li.hz-hidden" in CSS
+    assert "function paginateHighlights" in JS
+    assert "HIGHLIGHTS_INITIAL = 5" in JS
+    assert "HIGHLIGHTS_PER_EXPAND = 5" in JS
+    assert "查看更多" in JS

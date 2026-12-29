@@ -188,6 +188,50 @@
     });
   }
 
+  var HIGHLIGHTS_INITIAL = 5;
+  var HIGHLIGHTS_PER_EXPAND = 5;
+
+  /** 首页「热门榜单」：每张卡片默认显示 5 条，点「查看更多」每次再加载 5 条 */
+  function paginateHighlights() {
+    var root = document.querySelector('.main-content');
+    if (!root) return;
+    root.querySelectorAll('.hz-highlights-list').forEach(function (list) {
+      var items = Array.prototype.slice.call(list.children).filter(function (el) {
+        return el.tagName === 'LI';
+      });
+      if (items.length <= HIGHLIGHTS_INITIAL) return;
+
+      var isEn = !!(list.closest && list.closest('#lang-en'));
+      var visible = HIGHLIGHTS_INITIAL;
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'hz-more hz-highlights-more';
+
+      function render() {
+        items.forEach(function (item, index) {
+          item.classList.toggle('hz-hidden', index >= visible);
+        });
+        var remaining = items.length - visible;
+        if (remaining <= 0) {
+          button.style.display = 'none';
+          return;
+        }
+        button.style.display = '';
+        button.textContent = isEn
+          ? 'View more (' + remaining + ' remaining)'
+          : '查看更多（还有 ' + remaining + ' 条）';
+      }
+
+      button.addEventListener('click', function () {
+        visible = Math.min(visible + HIGHLIGHTS_PER_EXPAND, items.length);
+        render();
+      });
+
+      list.parentNode.insertBefore(button, list.nextSibling);
+      render();
+    });
+  }
+
   /**
    * 目录里的链接、以及从首页「近期消息」带 #item-... 打开的链接，都可能指向
    * 被折叠（display:none）的条目：浏览器对这种情况不会滚动，表现为「点了没反应」。
@@ -397,6 +441,7 @@
   document.addEventListener('DOMContentLoaded', function () {
     processScoreBadges();
     markSemanticElements();
+    paginateHighlights();
     setupDigestLayout();
     setupAnchorLinks();
     setupOpenInNewTab();
