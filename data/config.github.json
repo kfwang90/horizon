@@ -3,10 +3,7 @@
     "provider": "openai",
     "model": "${HORIZON_AI_MODEL}",
     "fallback_models": [
-      "deepseek/deepseek-v4.1-flash-1017",
-      "mistralai/mistral-medium-3-5",
-      "x-ai/grok-4.3",
-      "deepseek/deepseek-chat"
+      "z-ai/glm-5.3:free"
     ],
     "base_url": "https://openrouter.ai/api/v1",
     "api_key_env": "OPENROUTER_API_KEY",

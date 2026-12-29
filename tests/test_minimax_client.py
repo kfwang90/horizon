@@ -384,6 +384,21 @@ class TestModelFallback:
         assert mock_create.call_count == 2
         assert mock_create.call_args_list[1].kwargs["model"] == "vendor/working-model"
 
+    def test_falls_back_when_primary_model_is_rate_limited(self, monkeypatch):
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+        client = OpenAIClient(self._make_openai_config())
+
+        limited = Exception("Error code: 429 - rate limit exceeded")
+        with patch.object(
+            client.client.chat.completions, "create", new_callable=AsyncMock
+        ) as mock_create:
+            mock_create.side_effect = [limited, self._make_response("ok")]
+            result = asyncio.run(client.complete(system="s", user="u"))
+
+        assert result == "ok"
+        assert mock_create.call_count == 2
+        assert mock_create.call_args_list[1].kwargs["model"] == "vendor/working-model"
+
     def test_does_not_fall_back_on_unrelated_server_error(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "test-key")
         client = OpenAIClient(self._make_openai_config())

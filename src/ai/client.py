@@ -389,7 +389,7 @@ class OpenAIClient(AIClient):
     def _is_model_unavailable(exc: Exception) -> bool:
         status = getattr(exc, "status_code", None)
         message = str(exc).lower()
-        if status == 404:
+        if status in (404, 429):
             return True
         markers = (
             "no longer available",
@@ -401,6 +401,8 @@ class OpenAIClient(AIClient):
             "terms of service",
             "not found for account",
             "does not exist",
+            "rate limit",
+            "too many requests",
         )
         if any(marker in message for marker in markers):
             return True

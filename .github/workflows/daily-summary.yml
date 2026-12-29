@@ -59,13 +59,10 @@ jobs:
         env:
           # data/config.github.json uses ai.api_key_env = OPENROUTER_API_KEY
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          # Model id (ai.model = ${HORIZON_AI_MODEL}). The old
-          # vars.HORIZON_AI_MODEL value pointed at a retired free model whose
-          # provider returned 404, making every daily digest empty. Use a
-          # verified OpenRouter model here; fallback_models in the config cover
-          # future provider retirements. Set HORIZON_AI_MODEL_OVERRIDE only
-          # after verifying the model is still available on OpenRouter.
-          HORIZON_AI_MODEL: ${{ vars.HORIZON_AI_MODEL_OVERRIDE || 'deepseek/deepseek-v4.1-flash-1214' }}
+          # Model id (ai.model = ${HORIZON_AI_MODEL}). Use OpenRouter's free
+          # model router first, with z-ai/glm-5.3:free as the free fallback
+          # configured in data/config.github.json. Do not use paid models.
+          HORIZON_AI_MODEL: openrouter/free
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
