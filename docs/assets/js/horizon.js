@@ -275,11 +275,13 @@
 
   function scrollToNode(node) {
     if (!node || typeof node.scrollIntoView !== 'function') return;
-    node.scrollIntoView({ block: 'start' });
+    // 主题样式会给 html 设置 smooth，这里显式用 instant，避免先显示页面顶部
+    // 再缓慢滚到目标条目。
+    node.scrollIntoView({ block: 'start', behavior: 'instant' });
     // 展开条目后按钮位置会再变一次布局，下一帧再校正一遍落点
     if (typeof window.requestAnimationFrame === 'function') {
       window.requestAnimationFrame(function () {
-        node.scrollIntoView({ block: 'start' });
+        node.scrollIntoView({ block: 'start', behavior: 'instant' });
       });
     }
   }

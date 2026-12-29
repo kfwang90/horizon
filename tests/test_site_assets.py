@@ -36,6 +36,13 @@ def test_anchor_click_is_handled_by_the_page():
     assert "addEventListener('hashchange'" in JS
 
 
+def test_anchor_jumps_are_instant_not_smooth():
+    """主题的 smooth 滚动不应让详情页先显示顶部再滚到目标条目。"""
+    assert "html { scroll-behavior: auto; }" in CSS
+    assert "scrollIntoView({ block: 'start', behavior: 'instant' })" in JS
+    assert "scrollIntoView({ block: 'start' })" not in JS
+
+
 def test_item_titles_open_in_a_new_tab():
     assert "function setupOpenInNewTab" in JS
     assert "'.hz-recent-list a[href]'" in JS
