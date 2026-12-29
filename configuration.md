@@ -322,6 +322,20 @@ By default, AI scoring and enrichment run one item at a time. If your API endpoi
 
 For OpenAI-compatible gateways, Horizon sends `temperature` by default. If a newer reasoning-style model rejects that parameter with an error such as `temperature is deprecated for this model`, Horizon retries once without it and remembers that capability for later requests.
 
+For OpenAI-compatible endpoints that host multiple models, set `fallback_models` to an ordered list of backup model IDs. If the primary model is retired, unknown, or blocked by the provider, Horizon switches to the next available model and keeps using it for later requests:
+
+```json
+{
+  "ai": {
+    "provider": "openai",
+    "model": "primary-model",
+    "fallback_models": ["backup-model-1", "backup-model-2"],
+    "base_url": "https://openrouter.ai/api/v1",
+    "api_key_env": "OPENROUTER_API_KEY"
+  }
+}
+```
+
 ## Information Sources
 
 All sources are configured under the top-level `sources` key in `config.json`.
