@@ -180,6 +180,82 @@ def test_fetch_top_twitter_uses_top_sort_and_excludes_recent_across_domains(monk
     assert entries[0].metric_text == "❤️ 15.2k · 🔁 1.8k"
 
 
+def test_fetch_top_twitter_falls_back_to_fx_profile_timelines(monkeypatch):
+    monkeypatch.delenv("APIFY_TOKEN", raising=False)
+    now = datetime(2026, 12, 29, 6, 0, tzinfo=timezone.utc)
+    since_ts = int((now.timestamp())) - 3600
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "api.fxtwitter.com"
+        handle = request.url.path.split("/")[3]
+        if handle == "empty":
+            return httpx.Response(204)
+        if handle == "author":
+            return httpx.Response(
+                200,
+                json={
+                    "code": 200,
+                    "results": [
+                        {
+                            "id": "222",
+                            "url": "https://x.com/author/status/222",
+                            "text": "Fresh liked post",
+                            "created_timestamp": since_ts,
+                            "likes": 5200,
+                            "reposts": 120,
+                            "replies": 8,
+                            "author": {"screen_name": "author", "name": "Author"},
+                        },
+                        {
+                            "id": "111",
+                            "url": "https://x.com/author/status/111",
+                            "text": "Already in recent",
+                            "created_timestamp": since_ts,
+                            "likes": 9999,
+                            "reposts": 1,
+                            "replies": 0,
+                            "author": {"screen_name": "author", "name": "Author"},
+                        },
+                        {
+                            "id": "333",
+                            "url": "https://x.com/author/status/333",
+                            "text": "Older post",
+                            "created_timestamp": since_ts - 5 * 24 * 3600,
+                            "likes": 99999,
+                            "reposts": 1,
+                            "replies": 0,
+                            "author": {"screen_name": "author", "name": "Author"},
+                        },
+                    ],
+                },
+            )
+        raise AssertionError(f"Unexpected request: {request.url}")
+
+    recent = [
+        _recent_item(
+            "twitter:tweet:111",
+            SourceType.TWITTER,
+            "https://twitter.com/author/status/111",
+            tweet_id="111",
+        )
+    ]
+
+    async def _run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            fetcher = HighlightsFetcher(
+                HighlightsConfig(limit=2, twitter_fallback_users=["author", "empty"]),
+                twitter_config=TwitterConfig(enabled=True, mode="apify", users=[]),
+            )
+            return await fetcher.fetch_top_twitter(
+                client, ExclusionSet.from_items(recent), date="2026-12-29", now=now
+            )
+
+    entries = asyncio.run(_run())
+    assert [e.key for e in entries] == ["twitter:highlights:222"]
+    assert entries[0].metric_text == "❤️ 5.2k · 🔁 120"
+    assert entries[0].title == "@author: Fresh liked post"
+
+
 def test_fetch_top_news_ranks_hn_by_score_and_excludes_recent():
     stories = {
         1: {"id": 1, "type": "story", "title": "Already in recent", "url": "https://news.example/dup", "score": 900, "descendants": 300, "time": 1766880000},

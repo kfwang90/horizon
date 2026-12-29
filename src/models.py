@@ -694,6 +694,20 @@ class HighlightsConfig(BaseModel):
     github_query: str = "stars:>10000"
     twitter_query: str = "(AI OR GitHub OR tech) min_faves:500"
     twitter_lookback_hours: int = Field(default=72, gt=0, le=720)
+    # Public profile fallback for the X board when Apify is unavailable.
+    # Handles from sources.twitter.users are always included as well.
+    twitter_fallback_users: List[str] = Field(
+        default_factory=lambda: [
+            "AnthropicAI",
+            "OpenAI",
+            "GoogleDeepMind",
+            "github",
+            "huggingface",
+            "ylecun",
+            "DrJimFan",
+            "sama",
+        ]
+    )
     hackernews_top_stories: int = Field(default=100, gt=0, le=200)
     exclude_recent: bool = True
 

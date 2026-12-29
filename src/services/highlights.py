@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 
@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 
 _GITHUB_SEARCH_URL = "https://api.github.com/search/repositories"
 _HN_BASE_URL = "https://hacker-news.firebaseio.com/v0"
+_FX_PROFILE_STATUSES_URL = "https://api.fxtwitter.com/2/profile/{handle}/statuses"
 _TRACKING_PARAMS = {
     "_ga",
     "dclid",
@@ -408,16 +409,19 @@ class HighlightsFetcher:
                 tw_cfg.mode,
             )
             return []
-        token = os.environ.get(tw_cfg.apify_token_env)
-        if not token:
-            logger.warning(
-                "Apify token not found in env var '%s'; skipping Highlights X query.",
-                tw_cfg.apify_token_env,
-            )
-            return []
 
         ref_now = now or datetime.now(timezone.utc)
         since = ref_now - timedelta(hours=self.config.twitter_lookback_hours)
+        token = os.environ.get(tw_cfg.apify_token_env)
+        if not token:
+            logger.warning(
+                "Apify token not found in env var '%s'; falling back to public X profile timelines.",
+                tw_cfg.apify_token_env,
+            )
+            return await self._fetch_top_twitter_fxembed(
+                client, exclusions, date=date, now=ref_now
+            )
+
         scraper = TwitterScraper(tw_cfg, client)
         payload = {
             "source_mode": "search",
@@ -432,9 +436,13 @@ class HighlightsFetcher:
         }
         run_id, dataset_id = await scraper._start_run_with_payload(token, payload)
         if not run_id or not dataset_id:
-            return []
+            return await self._twitter_fallback(
+                client, exclusions, date=date, now=ref_now
+            )
         if not await scraper._wait_for_run(token, run_id):
-            return []
+            return await self._twitter_fallback(
+                client, exclusions, date=date, now=ref_now
+            )
         rows = await scraper._fetch_dataset(token, dataset_id)
 
         candidates: List[tuple[tuple[int, int, int], HighlightEntry]] = []
@@ -491,6 +499,195 @@ class HighlightsFetcher:
                         metric_text=" \u00b7 ".join(parts),
                         metric_kind="likes",
                         metric_value=float(likes or retweets),
+                        metrics=metrics,
+                    ),
+                )
+            )
+
+        candidates.sort(key=lambda pair: pair[0], reverse=True)
+        entries = [entry for _, entry in candidates[: self.config.limit]]
+        if not entries:
+            return await self._twitter_fallback(
+                client, exclusions, date=date, now=ref_now
+            )
+        return entries
+
+    async def _twitter_fallback(
+        self,
+        client: httpx.AsyncClient,
+        exclusions: ExclusionSet,
+        *,
+        date: str,
+        now: datetime,
+    ) -> List[HighlightEntry]:
+        entries = await self._fetch_top_twitter_fxembed(
+            client, exclusions, date=date, now=now
+        )
+        if entries:
+            logger.warning(
+                "Highlights X query used the public FxTwitter profile fallback (%d posts).",
+                len(entries),
+            )
+        else:
+            logger.warning("Highlights X query returned no posts, including fallback.")
+        return entries
+
+    async def _fetch_top_twitter_fxembed(
+        self,
+        client: httpx.AsyncClient,
+        exclusions: ExclusionSet,
+        *,
+        date: str,
+        now: datetime,
+    ) -> List[HighlightEntry]:
+        """Fallback: rank recent posts from configured/public tech accounts by likes.
+
+        Used when the Apify token is missing or rejected. FxTwitter exposes
+        public profile timelines without credentials; replies/retweets are
+        included as returned by X, then deduplicated and ranked by likes.
+        """
+        raw_handles: List[str] = []
+        if self.twitter_config:
+            raw_handles.extend(self.twitter_config.users)
+        raw_handles.extend(self.config.twitter_fallback_users)
+        handles: List[str] = []
+        seen_handles: Set[str] = set()
+        for raw in raw_handles:
+            handle = str(raw).strip().lstrip("@")
+            if not handle or handle.lower() in seen_handles:
+                continue
+            seen_handles.add(handle.lower())
+            handles.append(handle)
+        if not handles:
+            return []
+
+        since = now - timedelta(hours=self.config.twitter_lookback_hours)
+        since_ts = int(since.timestamp())
+
+        async def _get_timeline(handle: str) -> List[dict]:
+            try:
+                response = await client.get(
+                    _FX_PROFILE_STATUSES_URL.format(handle=quote(handle, safe="")),
+                    params={"count": "50", "since": str(since_ts)},
+                )
+                if response.status_code == 204:
+                    return []
+                response.raise_for_status()
+                payload = response.json()
+            except (httpx.HTTPError, ValueError):
+                return []
+            rows = payload.get("results") if isinstance(payload, dict) else None
+            return rows if isinstance(rows, list) else []
+
+        batches = await asyncio.gather(
+            *(_get_timeline(handle) for handle in handles),
+            return_exceptions=True,
+        )
+        rows: List[Any] = []
+        for batch in batches:
+            if isinstance(batch, list):
+                rows.extend(batch)
+
+        candidates: List[tuple[tuple[int, int, int], HighlightEntry]] = []
+        seen_ids: Set[str] = set()
+        for raw in rows:
+            if not isinstance(raw, dict):
+                continue
+            text = " ".join(str(raw.get("text") or "").split())
+            if not text:
+                continue
+            author_data = raw.get("author") if isinstance(raw.get("author"), dict) else {}
+            screen_name = str(
+                author_data.get("screen_name")
+                or raw.get("handle")
+                or "unknown"
+            ).lstrip("@")
+            tweet_id = str(raw.get("id") or "").strip().removeprefix("tweet-")
+            raw_url = str(raw.get("url") or "")
+            if not tweet_id:
+                match = _TWEET_STATUS_RE.search(raw_url)
+                tweet_id = match.group(1) if match else ""
+            if not tweet_id:
+                continue
+            if not raw_url:
+                raw_url = f"https://x.com/{screen_name}/status/{tweet_id}"
+            if not _safe_url(raw_url):
+                continue
+
+            published_at: Optional[datetime] = None
+            created_ts = raw.get("created_timestamp")
+            if isinstance(created_ts, (int, float)):
+                ts = float(created_ts)
+            elif isinstance(created_ts, str) and created_ts.strip().replace(".", "", 1).isdigit():
+                ts = float(created_ts.strip())
+            else:
+                ts = None
+            if ts is not None:
+                if ts >= 1e12:
+                    ts /= 1000.0
+                try:
+                    published_at = datetime.fromtimestamp(ts, tz=timezone.utc)
+                except (OverflowError, OSError, ValueError):
+                    published_at = None
+            if published_at is None:
+                raw_created = str(raw.get("created_at") or "").strip()
+                try:
+                    published_at = datetime.strptime(
+                        raw_created, "%a %b %d %H:%M:%S %z %Y"
+                    )
+                except ValueError:
+                    continue
+            if published_at.tzinfo is None:
+                published_at = published_at.replace(tzinfo=timezone.utc)
+            if published_at < since:
+                continue
+
+            if (
+                f"twitter:tweet:{tweet_id}".lower() in exclusions.keys
+                or tweet_id in exclusions.tweet_ids
+                or tweet_id in seen_ids
+                or exclusions.matches_url(raw_url)
+            ):
+                continue
+            seen_ids.add(tweet_id)
+
+            likes = _to_positive_int(raw.get("likes")) or 0
+            reposts = (
+                _to_positive_int(raw.get("reposts") or raw.get("retweets")) or 0
+            )
+            replies = _to_positive_int(raw.get("replies")) or 0
+            if not (likes or reposts):
+                continue
+
+            parts = []
+            metrics: Dict[str, int] = {}
+            if likes:
+                parts.append(f"\u2764\ufe0f {_format_count(likes)}")
+                metrics["likes"] = likes
+            if reposts:
+                parts.append(f"\U0001f501 {_format_count(reposts)}")
+                metrics["retweets"] = reposts
+            if replies:
+                metrics["replies"] = replies
+
+            title_body = text[:50]
+            if len(text) > 50:
+                title_body += "..."
+            entry_date = published_at.strftime("%m-%d") or date
+            candidates.append(
+                (
+                    (likes, reposts, replies),
+                    HighlightEntry(
+                        key=f"twitter:highlights:{tweet_id}",
+                        title=f"@{screen_name}: {title_body}",
+                        url=raw_url,
+                        source="twitter",
+                        author=str(author_data.get("name") or screen_name),
+                        summary=_truncate_text(text),
+                        date=entry_date,
+                        metric_text=" \u00b7 ".join(parts),
+                        metric_kind="likes",
+                        metric_value=float(likes or reposts),
                         metrics=metrics,
                     ),
                 )
