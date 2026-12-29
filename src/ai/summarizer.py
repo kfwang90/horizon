@@ -204,10 +204,12 @@ class SummaryItemView:
 
 @dataclass(frozen=True)
 class SummaryHighlightItem:
-    item_view: SummaryItemView
-    metric_text: str
-    metric_kind: str
-    metric_value: float
+    item_view: Optional[SummaryItemView] = None
+    metric_text: str = ""
+    metric_kind: str = "score"
+    metric_value: float = 0.0
+    title: Optional[str] = None
+    url: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -262,6 +264,7 @@ class DailySummarizer:
         self,
         items: List[ContentItem],
         language: str,
+        highlights: Optional[List[SummaryHighlightGroup]] = None,
     ) -> DailySummaryView:
         grouped_items: Dict[str, List[ContentItem]] = {}
         for item in items:
@@ -316,14 +319,10 @@ class DailySummarizer:
                     items=view_items,
                 )
             )
-        all_view_items = [
-            view_item for group in groups for view_item in group.items
-        ]
-        highlights = self.build_highlights(all_view_items, language)
         return DailySummaryView(
             groups=groups,
             item_count=len(items),
-            highlights=highlights,
+            highlights=list(highlights) if highlights else [],
         )
 
     @staticmethod
@@ -488,11 +487,13 @@ class DailySummarizer:
             lines.extend(["", f"{sub_heading} {group_title}", ""])
             for idx, entry in enumerate(group.items, start=1):
                 view_item = entry.item_view
-                title = _escape_markdown(view_item.title)
+                raw_title = entry.title if entry.title is not None else (view_item.title if view_item else "")
+                title = _escape_markdown(raw_title)
                 if language == "zh":
                     title = _pangu(title)
-                if use_external_urls:
-                    url = _safe_url(view_item.item.url)
+                if use_external_urls or view_item is None:
+                    raw_url = entry.url if entry.url is not None else (view_item.item.url if view_item else "")
+                    url = _safe_url(raw_url)
                     title_link = f"[{title}]({url})" if url else title
                 else:
                     title_link = f"[{title}](#{view_item.anchor_id})"
@@ -512,6 +513,7 @@ class DailySummarizer:
         date: str,
         total_fetched: int,
         language: str = "en",
+        highlights: Optional[List[SummaryHighlightGroup]] = None,
     ) -> str:
         """Generate daily summary in Markdown format.
 
@@ -522,6 +524,7 @@ class DailySummarizer:
             date: Date string (YYYY-MM-DD)
             total_fetched: Total number of items fetched before filtering
             language: Output language, either "en" or "zh"
+            highlights: Optional independent Top Highlights boards
 
         Returns:
             str: Markdown formatted summary
@@ -539,7 +542,7 @@ class DailySummarizer:
 
         toc_sections = []
         body_sections = []
-        view = self.build_view(items, language)
+        view = self.build_view(items, language, highlights=highlights)
         for group in view.groups:
             profile_name = _escape_markdown(group.name)
             if language == "zh":
@@ -570,7 +573,9 @@ class DailySummarizer:
             )
 
         toc = "\n\n".join(toc_sections) + "\n\n---\n\n"
-        highlights_md = self.format_highlights_markdown(view.highlights, language)
+        highlights_md = self.format_highlights_markdown(
+            view.highlights, language, use_external_urls=True
+        )
         highlights_section = f"{highlights_md}\n\n---\n\n" if highlights_md else ""
         return normalize_language(
             header + toc + highlights_section + "".join(body_sections), language

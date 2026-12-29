@@ -48,8 +48,15 @@ def test_highlights_section_and_assets():
     index_md = (ROOT / "docs" / "index.md").read_text(encoding="utf-8")
     assert 'id="highlights-zh"' in index_md
     assert 'id="highlights-en"' in index_md
-    assert "data-hz-highlights" in index_md
-    assert 'replace: "</", "<\\/"' in index_md
-    assert "function setupHighlights" in JS
+    assert 'id="recent-zh"' in index_md
+    assert 'id="recent-en"' in index_md
+    assert "## 每日速递" not in index_md
+    assert "## Daily Digest" not in index_md
+    assert "limit:7" not in index_md
+    assert "limit:1" in index_md
+    assert "hz_seen" not in index_md
+    assert "site.data.highlights" in index_md
+    assert "hz-highlights-data" not in index_md
+    assert "hz_hl and (" not in index_md
     assert ".hz-highlights-grid" in CSS
     assert ".hz-highlight-card" in CSS

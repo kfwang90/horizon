@@ -684,6 +684,20 @@ class DigestConfig(BaseModel):
         return value
 
 
+class HighlightsConfig(BaseModel):
+    """Independent queries for the Top Highlights section."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    limit: int = Field(default=5, gt=0, le=20)
+    github_query: str = "stars:>10000"
+    twitter_query: str = "(AI OR GitHub OR tech) min_faves:500"
+    twitter_lookback_hours: int = Field(default=72, gt=0, le=720)
+    hackernews_top_stories: int = Field(default=60, gt=0, le=200)
+    exclude_recent: bool = True
+
+
 class Config(BaseModel):
     """Main configuration model."""
 
@@ -693,6 +707,7 @@ class Config(BaseModel):
     sources: SourcesConfig
     collection: CollectionConfig = Field(default_factory=CollectionConfig)
     digest: DigestConfig = Field(default_factory=DigestConfig)
+    highlights: HighlightsConfig = Field(default_factory=HighlightsConfig)
     processing: ProcessingConfig = Field(default_factory=ProcessingConfig)
     display: DisplayConfig = Field(default_factory=DisplayConfig)
     extractors: Dict[str, ExtractorConfig] = Field(default_factory=dict)

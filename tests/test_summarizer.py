@@ -471,97 +471,79 @@ def test_generate_summary_preserves_normal_http_links():
     assert 'href="https://docs.example.com/path?q=one&amp;lang=en"' in result
 
 
-def test_generate_summary_renders_top_highlights_boards_and_caps_at_five():
+def test_generate_summary_renders_explicit_independent_highlights_with_external_urls():
+    from src.ai.summarizer import SummaryHighlightGroup, SummaryHighlightItem
+
     summarizer = DailySummarizer(
-        profile_names={
-            "gh-trending": {"zh": "GitHub AI 开发工具", "en": "AI Dev Tools"},
-            "social-hot": {"zh": "X / YouTube 热门", "en": "X / YouTube Highlights"},
-            "ai-news": {"zh": "AI 热门新闻", "en": "AI News"},
-        },
-        profile_order=["gh-trending", "ai-news", "social-hot"],
+        profile_names={"ai-news": {"zh": "AI 热门新闻", "en": "AI News"}},
     )
-    items = []
-    # 6 GitHub repos (stars 100..600k -> Top 5 should be 600k..200k)
-    for idx, stars in enumerate([1000, 12500, 50000, 2000, 35000, 120000], start=1):
-        gh = _make_item(idx)
-        gh.id = f"github:trending:owner/repo-{idx}"
-        gh.source_type = SourceType.GITHUB
-        gh.title = f"owner/repo-{idx}"
-        gh.profile = "gh-trending"
-        gh.processing.classification.profile = "gh-trending"
-        gh.processing.artifacts["zh"].title = f"owner/repo-{idx}"
-        gh.processing.artifacts["en"].title = f"owner/repo-{idx}"
-        gh.metadata = {"stars_total": stars, "stars_today": idx * 10}
-        items.append(gh)
+    digest_item = _make_item(1)
+    digest_item.profile = "ai-news"
+    digest_item.processing.classification.profile = "ai-news"
+    digest_item.processing.artifacts["zh"].title = "Digest Article"
+    digest_item.processing.artifacts["en"].title = "Digest Article"
 
-    # 2 X posts (likes 320 and 4500) + 1 X post without likes (excluded)
-    for idx, likes in enumerate([320, 4500, 0], start=1):
-        tw = _make_item(10 + idx)
-        tw.id = f"twitter:tweet:{idx}"
-        tw.source_type = SourceType.TWITTER
-        tw.title = f"Tweet {idx}"
-        tw.profile = "social-hot"
-        tw.processing.classification.profile = "social-hot"
-        tw.processing.artifacts["zh"].title = f"Tweet {idx}"
-        tw.processing.artifacts["en"].title = f"Tweet {idx}"
-        tw.metadata = {"favorite_count": likes, "retweet_count": likes // 10}
-        items.append(tw)
+    highlights = [
+        SummaryHighlightGroup(
+            id="github",
+            title="GitHub Star 最多",
+            items=[
+                SummaryHighlightItem(
+                    title="freeCodeCamp/freeCodeCamp",
+                    url="https://github.com/freeCodeCamp/freeCodeCamp",
+                    metric_text="⭐ 412k",
+                    metric_kind="stars",
+                    metric_value=412000,
+                )
+            ],
+        ),
+        SummaryHighlightGroup(
+            id="twitter",
+            title="X 点赞最多",
+            items=[
+                SummaryHighlightItem(
+                    title="@karpathy: Big release",
+                    url="https://x.com/karpathy/status/123",
+                    metric_text="❤️ 12.5k · 🔁 1.2k",
+                    metric_kind="likes",
+                    metric_value=12500,
+                )
+            ],
+        ),
+        SummaryHighlightGroup(
+            id="news",
+            title="热门新闻",
+            items=[
+                SummaryHighlightItem(
+                    title="HN Top Story",
+                    url="https://example.org/story",
+                    metric_text="▲ 980 · 💬 240",
+                    metric_kind="upvotes",
+                    metric_value=980,
+                )
+            ],
+        ),
+    ]
 
-    # 1 HN post with upvotes + 1 RSS news with higher AI score
-    hn = _make_item(20)
-    hn.id = "hackernews:story:20"
-    hn.source_type = SourceType.HACKERNEWS
-    hn.title = "HN Big Launch"
-    hn.profile = "ai-news"
-    hn.processing.classification.profile = "ai-news"
-    hn.processing.analysis.score = 7.0
-    hn.processing.artifacts["zh"].title = "HN Big Launch"
-    hn.processing.artifacts["en"].title = "HN Big Launch"
-    hn.metadata = {"score": 420, "descendants": 95}
-    items.append(hn)
-
-    rss = _make_item(21)
-    rss.profile = "ai-news"
-    rss.processing.classification.profile = "ai-news"
-    rss.processing.analysis.score = 9.5
-    rss.processing.artifacts["zh"].title = "RSS Headline"
-    rss.processing.artifacts["en"].title = "RSS Headline"
-    items.append(rss)
-
-    result_zh = _run_async(summarizer.generate_summary(items, "2026-12-26", len(items), language="zh"))
+    result_zh = _run_async(
+        summarizer.generate_summary(
+            [digest_item], "2026-12-28", 10, language="zh", highlights=highlights
+        )
+    )
     assert "## 热门榜单" in result_zh
     assert "### GitHub Star 最多" in result_zh
-    assert "### X 点赞最多" in result_zh
-    assert "### 热门新闻" in result_zh
-    gh_section = result_zh.split("### GitHub Star 最多", 1)[1].split("### X 点赞最多", 1)[0]
-    assert gh_section.index("owner/repo-6") < gh_section.index("owner/repo-3")
-    assert gh_section.index("owner/repo-3") < gh_section.index("owner/repo-5")
-    assert "120k" in gh_section
-    assert "12.5k" in gh_section
-    assert "1. [owner/repo-6](#item-gh-trending-6)" in gh_section
-    assert "5. [owner/repo-4](#item-gh-trending-4)" in gh_section
-    assert "owner/repo-1" not in gh_section
-    # X ordered by likes descending, 0-like tweet excluded
-    tw_section = result_zh.split("### X 点赞最多", 1)[1].split("### 热门新闻", 1)[0]
-    assert tw_section.index("Tweet 2") < tw_section.index("Tweet 1")
-    assert "4.5k" in tw_section
-    assert "Tweet 3" not in tw_section
-    # News ranks HN upvotes ahead of RSS score-only item
-    news_section = result_zh.split("### 热门新闻", 1)[1].split("---", 1)[0]
-    assert news_section.index("HN Big Launch") < news_section.index("RSS Headline")
-    assert "▲ 420" in news_section
-    assert "💬 95" in news_section
-    assert "⭐️ 9.5/10" in news_section
-    # Highlights appear after TOC and before first profile body heading
-    assert result_zh.index("## 热门榜单") < result_zh.index("## GitHub AI 开发工具")
+    assert "[freeCodeCamp/freeCodeCamp](https://github.com/freeCodeCamp/freeCodeCamp) · ⭐ 412k" in result_zh
+    assert "[@karpathy: Big release](https://x.com/karpathy/status/123) · ❤️ 12.5k · 🔁 1.2k" in result_zh
+    assert "[HN Top Story](https://example.org/story) · ▲ 980 · 💬 240" in result_zh
+    assert result_zh.index("## 热门榜单") < result_zh.index("## AI 热门新闻")
 
 
-def test_generate_summary_omits_highlights_when_no_items_qualify():
+def test_generate_summary_omits_highlights_when_not_provided():
     summarizer = DailySummarizer()
-    yt = _make_item(1)
-    yt.id = "youtube:video:1"
-    yt.source_type = SourceType.YOUTUBE
-    yt.metadata = {"view_count": 5000}
+    gh = _make_item(1)
+    gh.id = "github:trending:owner/repo"
+    gh.source_type = SourceType.GITHUB
+    gh.metadata = {"stars_total": 50000}
 
-    result = _run_async(summarizer.generate_summary([yt], "2026-12-26", 1, language="en"))
+    result = _run_async(summarizer.generate_summary([gh], "2026-12-28", 1, language="en"))
     assert "## Top Highlights" not in result

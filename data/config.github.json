@@ -322,7 +322,7 @@
   },
   "collection": {
     "time_window_hours": 24,
-    "dedup_enabled": true,
+    "dedup_enabled": false,
     "dedup_window_days": 7
   },
   "digest": {
@@ -354,6 +354,15 @@
     },
     "default_group": "other",
     "default_group_limit": null
+  },
+  "highlights": {
+    "enabled": true,
+    "limit": 5,
+    "github_query": "stars:>10000",
+    "twitter_query": "(AI OR GitHub OR tech) min_faves:500",
+    "twitter_lookback_hours": 72,
+    "hackernews_top_stories": 60,
+    "exclude_recent": true
   },
   "webhook": {
     "enabled": true,

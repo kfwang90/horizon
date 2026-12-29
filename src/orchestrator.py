@@ -14,6 +14,7 @@ from .console_icons import get_icons
 from .models import Config, ContentItem
 from .storage.manager import StorageManager, safe_output_path
 from .services.email import EmailManager
+from .services.highlights import HighlightsFetcher, HighlightsResult, write_highlights_file
 from .services.pages import post_front_matter, recent_items
 from .services.seen_registry import SeenRegistry
 from .services.webhook import WebhookNotifier
@@ -318,14 +319,40 @@ class HorizonOrchestrator:
             # 6. Search related stories + enrich with background knowledge (2nd AI pass)
             await self.enrich_items(important_items)
 
-            # 7. Generate and save daily summaries for each configured language
+            # 6b. Fetch independent Top Highlights (excluding Recent Items)
             today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            highlights_result = await self.fetch_highlights(important_items, date=today)
+            if self.config.highlights.enabled:
+                try:
+                    highlights_path = write_highlights_file(
+                        highlights_result, Path("docs/_data/highlights.json")
+                    )
+                    self.console.print(
+                        f"{self.icons['save']} Saved Top Highlights to: {highlights_path} "
+                        f"(GitHub: {len(highlights_result.github)}, "
+                        f"X: {len(highlights_result.twitter)}, "
+                        f"News: {len(highlights_result.news)})\n"
+                    )
+                except Exception as e:
+                    self.console.print(
+                        f"[yellow]{self.icons['warning']} Failed to write "
+                        f"Top Highlights data: {e}[/yellow]\n"
+                    )
+
+            # 7. Generate and save daily summaries for each configured language
             for lang in self.config.ai.languages:
                 summarizer = DailySummarizer(
                     profile_names=self.profiles.names,
                     profile_order=self.config.digest.profile_order,
                 )
-                summary = await summarizer.generate_summary(important_items, today, len(all_items), language=lang)
+                highlight_groups = highlights_result.to_summary_groups(lang)
+                summary = await summarizer.generate_summary(
+                    important_items,
+                    today,
+                    len(all_items),
+                    language=lang,
+                    highlights=highlight_groups,
+                )
 
                 # Save to data/summaries/
                 summary_path = self.storage.save_daily_summary(today, summary, language=lang)
@@ -335,8 +362,6 @@ class HorizonOrchestrator:
 
                 # Copy to docs/ for GitHub Pages
                 try:
-                    from pathlib import Path
-
                     post_filename = f"{today}-summary-{lang}.md"
                     posts_dir = Path("docs/_posts")
                     posts_dir.mkdir(parents=True, exist_ok=True)
@@ -344,7 +369,7 @@ class HorizonOrchestrator:
                     dest_path = safe_output_path(posts_dir, post_filename)
 
                     # Add Jekyll front matter, including this digest's item
-                    # list so the index page can show the last week.
+                    # list so the index page can render Recent Items.
                     front_matter = post_front_matter(
                         today,
                         lang,
@@ -390,6 +415,7 @@ class HorizonOrchestrator:
                         date=today,
                         lang=lang,
                         summarizer=summarizer,
+                        highlights=highlight_groups,
                     )
                 if self.wechat_notifier:
                     await self.wechat_notifier.send_daily_summary(summary, lang)
@@ -1185,3 +1211,24 @@ class HorizonOrchestrator:
         )
 
         return await summarizer.generate_summary(items, date, total_fetched, language=language)
+
+    async def fetch_highlights(
+        self,
+        recent_items_list: List[ContentItem],
+        *,
+        date: Optional[str] = None,
+    ) -> HighlightsResult:
+        """Fetch independent Top Highlights boards excluding Recent Items."""
+        cfg = self.config.highlights
+        if not cfg.enabled:
+            now = datetime.now(timezone.utc)
+            return HighlightsResult(
+                date=date or now.strftime("%Y-%m-%d"),
+                updated_at=now.isoformat(),
+            )
+        self.console.print(
+            f"{self.icons['fetch']} Fetching independent Top Highlights..."
+        )
+        fetcher = HighlightsFetcher(cfg, twitter_config=self.config.sources.twitter)
+        result = await fetcher.fetch(exclude_items=recent_items_list, date=date)
+        return result

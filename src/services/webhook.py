@@ -15,7 +15,7 @@ import httpx
 from ..ai.markdown_utils import clean_app_summary_markdown
 from ..console_icons import get_icons
 from ..models import ContentItem, WebhookConfig
-from ..ai.summarizer import DailySummarizer
+from ..ai.summarizer import DailySummarizer, SummaryHighlightGroup
 from ..url_security import UnsafeURLError, safe_request, validate_http_url
 
 logger = logging.getLogger(__name__)
@@ -386,9 +386,10 @@ class WebhookNotifier:
         date: str,
         lang: str,
         summarizer: DailySummarizer,
+        highlights: Optional[List[SummaryHighlightGroup]] = None,
     ) -> dict[str, Any]:
         """Build a single Feishu Card JSON 2.0 message with collapsed item details."""
-        view = summarizer.build_view(important_items, lang)
+        view = summarizer.build_view(important_items, lang, highlights=highlights)
         overview = self._build_feishu_collapsible_overview(
             item_count=len(important_items),
             all_items_count=all_items_count,
@@ -471,6 +472,7 @@ class WebhookNotifier:
         date: str,
         lang: str,
         summarizer: DailySummarizer,
+        highlights: Optional[List[SummaryHighlightGroup]] = None,
     ) -> List[dict[str, Any]]:
         """Build the variables for all webhook messages for one language."""
         webhook_languages = getattr(self.config, "languages", None)
@@ -508,6 +510,7 @@ class WebhookNotifier:
                         date=date,
                         lang=lang,
                         summarizer=summarizer,
+                        highlights=highlights,
                     ),
                 }
             ]
@@ -796,6 +799,7 @@ class WebhookNotifier:
         date: str,
         lang: str,
         summarizer: DailySummarizer,
+        highlights: Optional[List[SummaryHighlightGroup]] = None,
     ) -> None:
         """Send daily summary webhook notification.
 
@@ -809,6 +813,7 @@ class WebhookNotifier:
             date: Date string (YYYY-MM-DD)
             lang: Language code ("en" or "zh")
             summarizer: DailySummarizer instance for generating webhook overviews
+            highlights: Optional independent Top Highlights boards
         """
         messages = self.build_daily_summary_messages(
             summary=summary,
@@ -817,6 +822,7 @@ class WebhookNotifier:
             date=date,
             lang=lang,
             summarizer=summarizer,
+            highlights=highlights,
         )
         if not messages:
             self.console.print(

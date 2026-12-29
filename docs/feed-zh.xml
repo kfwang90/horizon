@@ -10,7 +10,7 @@ permalink: /feed-zh.xml
   <updated>{{ site.time | date_to_xmlschema }}</updated>
   <id>{{ '/' | absolute_url }}</id>
   {% assign zh_posts = site.posts | where: "lang", "zh" %}
-  {% for post in zh_posts limit:7 %}
+  {% for post in zh_posts limit:1 %}
   <entry>
     <title>{{ post.title | escape }}</title>
     <link href="{{ post.url | absolute_url }}"/>

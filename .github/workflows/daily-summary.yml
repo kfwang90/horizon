@@ -52,38 +52,6 @@ jobs:
             echo "HORIZON_WEBHOOK_URL not configured; webhook notifications will be skipped."
           fi
 
-      # ------------------------------------------------------------------
-      # Cross-run dedup: the seen registry (ids of items published in recent
-      # digests) is stored in data/seen-items.json and travels through the
-      # deploy repo's .horizon-archive, like the digest posts. Without this
-      # step a fresh CI runner would publish the same repeats every day.
-      # ------------------------------------------------------------------
-      - name: Restore the seen-items dedup registry
-        env:
-          PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
-          TARGET_REPO: ${{ vars.PAGES_REPO || format('{0}/{0}.github.io', github.repository_owner) }}
-        run: |
-          set -euo pipefail
-          SITE_DIR="${{ runner.temp }}/horizon-site"
-          if [ -z "${PAGES_DEPLOY_TOKEN}" ]; then
-            echo "::warning::PAGES_DEPLOY_TOKEN is not set; dedup starts with an empty registry."
-            exit 0
-          fi
-          rm -rf "$SITE_DIR"
-          if ! git clone \
-            "https://x-access-token:${PAGES_DEPLOY_TOKEN}@github.com/${TARGET_REPO}.git" \
-            "$SITE_DIR"; then
-            echo "::warning::could not clone ${TARGET_REPO}; dedup starts with an empty registry."
-            exit 0
-          fi
-          if [ -f "$SITE_DIR/.horizon-archive/seen-items.json" ]; then
-            mkdir -p data
-            cp -f "$SITE_DIR/.horizon-archive/seen-items.json" data/seen-items.json
-            echo "Restored seen-items registry: $(wc -l < data/seen-items.json) lines."
-          else
-            echo "No seen-items registry yet; dedup starts with an empty registry."
-          fi
-
       - name: Run Horizon
         env:
           # data/config.github.json uses ai.api_key_env = OPENROUTER_API_KEY
@@ -108,38 +76,6 @@ jobs:
         run: uv run --extra youtube horizon --hours 24
       - name: Set current date as environment variable
         run: echo "DATE=$(date +'%Y-%m-%d')" >> $GITHUB_ENV
-
-      # ------------------------------------------------------------------
-      # docs/_posts is git-ignored, so a fresh runner only has today's
-      # digest. Restore the previously published ones from the deploy repo's
-      # .horizon-archive/posts/ before building: otherwise the index page's
-      # 每日速递 / 近期消息 lists (and every older digest page) vanish.
-      # ------------------------------------------------------------------
-      - name: Restore digest history from the deploy repo
-        env:
-          PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
-          TARGET_REPO: ${{ vars.PAGES_REPO || format('{0}/{0}.github.io', github.repository_owner) }}
-        run: |
-          set -euo pipefail
-          SITE_DIR="${{ runner.temp }}/horizon-site"
-          if [ -z "${PAGES_DEPLOY_TOKEN}" ]; then
-            echo "::warning::PAGES_DEPLOY_TOKEN is not set; building today's digest only."
-            exit 0
-          fi
-          rm -rf "$SITE_DIR"
-          if ! git clone \
-            "https://x-access-token:${PAGES_DEPLOY_TOKEN}@github.com/${TARGET_REPO}.git" \
-            "$SITE_DIR"; then
-            echo "::warning::could not clone ${TARGET_REPO}; building without history."
-            exit 0
-          fi
-          if [ -d "$SITE_DIR/.horizon-archive/posts" ]; then
-            # -n keeps today's freshly generated post.
-            cp -n "$SITE_DIR"/.horizon-archive/posts/*.md docs/_posts/ || true
-            echo "Restored digest history: $(ls -1 docs/_posts | wc -l) file(s)."
-          else
-            echo "No archive yet; history starts with this run."
-          fi
 
       # ------------------------------------------------------------------
       # Publish the daily report into the existing Hexo site:
@@ -189,24 +125,22 @@ jobs:
               "$SITE_DIR"
           fi
 
+          if ! compgen -G "docs/_posts/*.md" > /dev/null; then
+            echo "::warning::No posts generated for this run; keeping previously published site."
+            exit 0
+          fi
+
           # Replace only source/horizon; never touch anything else.
           rm -rf "$SITE_DIR/source/horizon"
           mkdir -p "$SITE_DIR/source/horizon"
           cp -a docs/_site/. "$SITE_DIR/source/horizon/"
 
-          # Keep the digest markdown (each post carries its item list) so the
-          # next run can rebuild the last week. Kept outside source/ so Hexo
-          # never publishes it.
+          # Keep only the latest day's digest markdown; remove stale dedup state.
+          rm -rf "$SITE_DIR/.horizon-archive/posts"
           mkdir -p "$SITE_DIR/.horizon-archive/posts"
           find docs/_posts -maxdepth 1 -name '*.md' \
             -exec cp -f {} "$SITE_DIR/.horizon-archive/posts/" \;
-
-          # Persist the dedup registry for the next run (id -> last seen).
-          if [ -f data/seen-items.json ]; then
-            cp -f data/seen-items.json "$SITE_DIR/.horizon-archive/seen-items.json"
-          else
-            echo "::warning::run produced no data/seen-items.json; dedup registry unavailable."
-          fi
+          rm -f "$SITE_DIR/.horizon-archive/seen-items.json"
 
           cd "$SITE_DIR"
           git config user.name  "github-actions[bot]"
