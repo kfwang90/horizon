@@ -1,0 +1,34 @@
+name: Debug Nitter
+on:
+  push:
+    tags:
+      - debug-nitter
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.1"
+      - name: Run probe
+        run: uv run python scripts/debug_nitter.py
+      - name: Publish debug
+        env:
+          PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          SITE_DIR="${{ runner.temp }}/debug-site"
+          git clone --depth 1 "https://x-access-token:${PAGES_DEPLOY_TOKEN}@github.com/kfwang90/kfwang90.github.io.git" "$SITE_DIR"
+          cd "$SITE_DIR"
+          git config user.name "debug-bot"
+          git config user.email "debug-bot@users.noreply.github.com"
+          git checkout -B debug-nitter
+          cp "$GITHUB_WORKSPACE/nitter-debug.json" nitter-debug.json
+          git add nitter-debug.json
+          git commit -m "debug: nitter probe"
+          git push --force origin HEAD:refs/heads/debug-nitter
