@@ -51,6 +51,15 @@ def test_item_titles_open_in_a_new_tab():
     assert "'noopener'" in JS
 
 
+def test_x_links_prefer_the_x_app_on_mobile():
+    assert "function setupXAppLinks" in JS
+    assert "twitter://status?id=" in JS
+    assert "function isMobileDevice" in JS
+    assert "setupXAppLinks();" in JS
+    assert "window.location.href = target.webUrl" in JS
+    assert "visibilitychange" in JS
+
+
 def test_highlights_section_and_assets():
     index_md = (ROOT / "docs" / "index.md").read_text(encoding="utf-8")
     assert 'id="highlights-zh"' in index_md

@@ -327,6 +327,90 @@
     });
   }
 
+  /** 识别 X / Twitter 的推文链接并提取推文 ID */
+  function xStatusTarget(link) {
+    var href = (link && link.href) || '';
+    var match = href.match(
+      /^https?:\/\/(?:www\.|mobile\.|m\.)?(?:x|twitter)\.com\/(?:[^/]+\/status|i\/web\/status)\/(\d+)/i
+    );
+    if (!match) return null;
+    return { tweetId: match[1], webUrl: href };
+  }
+
+  function isMobileDevice() {
+    var ua = (navigator && navigator.userAgent) || '';
+    if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+    // iPadOS 13+ 的 Safari 默认使用桌面 Mac UA，用触点数量识别。
+    return /Macintosh/i.test(ua) && navigator.maxTouchPoints > 1;
+  }
+
+  /**
+   * 移动端优先唤起 X 客户端：使用 twitter:// 深链打开推文，若未安装或未成功
+   * 唤起，则自动回退到原 x.com 网页链接。桌面端保持普通网页跳转。
+   */
+  function openInXApp(target) {
+    var appUrl = 'twitter://status?id=' + encodeURIComponent(target.tweetId);
+    var fallbackTimer = null;
+    var cancelled = false;
+
+    function cleanup() {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handlePageHide);
+    }
+
+    function cancelFallback() {
+      if (cancelled) return;
+      cancelled = true;
+      if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
+      cleanup();
+    }
+
+    function handleVisibility() {
+      if (document.hidden) cancelFallback();
+    }
+
+    function handlePageHide() {
+      cancelFallback();
+    }
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handlePageHide);
+    fallbackTimer = window.setTimeout(function () {
+      if (!cancelled) {
+        cleanup();
+        window.location.href = target.webUrl;
+      }
+    }, 1200);
+
+    window.location.href = appUrl;
+  }
+
+  function setupXAppLinks() {
+    var root = document.querySelector('.main-content');
+    if (!root || !isMobileDevice()) return;
+    var links = root.querySelectorAll(
+      '.hz-highlights-list a[href], .hz-recent-list a[href]'
+    );
+    links.forEach(function (link) {
+      var target = xStatusTarget(link);
+      if (!target) return;
+      link.addEventListener('click', function (event) {
+        if (
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        ) {
+          return;
+        }
+        event.preventDefault();
+        openInXApp(target);
+      });
+    });
+  }
+
   /**
    * 新标签页打开：
    * - 日报正文里的条目标题、「参考链接」都是外链，别把日报顶掉；
@@ -447,6 +531,7 @@
     setupDigestLayout();
     setupAnchorLinks();
     setupOpenInNewTab();
+    setupXAppLinks();
     setupLanguageToggle();
   });
 })();
