@@ -192,6 +192,7 @@ class AIConfig(BaseModel):
     provider: AIProvider
     provider_chain: Optional[str] = None
     model: str
+    fallback_models: List[str] = Field(default_factory=list)
     base_url: Optional[str] = None
     api_key_env: str
     temperature: float = 0.3

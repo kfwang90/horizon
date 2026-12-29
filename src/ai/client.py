@@ -213,6 +213,14 @@ class OpenAIClient(AIClient):
 
         self.client = AsyncOpenAI(**kwargs)
         self.model = config.model
+        self._model_candidates = list(
+            dict.fromkeys(
+                model
+                for model in [config.model, *config.fallback_models]
+                if isinstance(model, str) and model.strip()
+            )
+        )
+        self._model_index = 0
         self.temperature = config.temperature
         self.max_tokens = config.max_tokens
         self.provider = config.provider.value
@@ -264,8 +272,61 @@ class OpenAIClient(AIClient):
         if self.provider in self._TEMP_CLAMP and temperature <= 0:
             temperature = 0.01
 
+        last_error: Optional[Exception] = None
+        start_index = self._model_index
+        for index in range(start_index, len(self._model_candidates)):
+            model = self._model_candidates[index]
+            try:
+                response = await self._complete_with_model(
+                    model=model,
+                    system=system,
+                    user=user,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                )
+            except Exception as exc:
+                if (
+                    index + 1 >= len(self._model_candidates)
+                    or not self._is_model_unavailable(exc)
+                ):
+                    raise
+                last_error = exc
+                logger.warning(
+                    "Model %s is unavailable (%s), falling back to %s",
+                    model,
+                    exc,
+                    self._model_candidates[index + 1],
+                )
+                continue
+
+            if index > self._model_index:
+                self._model_index = index
+                self.model = model
+            usage = getattr(response, "usage", None)
+            if usage is not None:
+                record_usage(
+                    self.provider,
+                    input_tokens=getattr(usage, "prompt_tokens", 0),
+                    output_tokens=getattr(usage, "completion_tokens", 0),
+                )
+            return response.choices[0].message.content
+
+        if last_error is not None:
+            raise last_error
+        raise RuntimeError("No AI model is configured")
+
+    async def _complete_with_model(
+        self,
+        *,
+        model: str,
+        system: str,
+        user: str,
+        temperature: float,
+        max_tokens: int,
+    ):
         try:
-            response = await self._do_request(
+            return await self._do_request(
+                model=model,
                 system=system,
                 user=user,
                 temperature=temperature,
@@ -276,7 +337,8 @@ class OpenAIClient(AIClient):
         except Exception as exc:
             if self._supports_temperature and self._is_temperature_unsupported(str(exc)):
                 self._supports_temperature = False
-                response = await self._do_request(
+                return await self._do_request(
+                    model=model,
                     system=system,
                     user=user,
                     temperature=temperature,
@@ -284,9 +346,10 @@ class OpenAIClient(AIClient):
                     include_temperature=False,
                     use_max_completion_tokens=self._use_max_completion_tokens,
                 )
-            elif not self._use_max_completion_tokens and self._is_max_tokens_unsupported(str(exc)):
+            if not self._use_max_completion_tokens and self._is_max_tokens_unsupported(str(exc)):
                 self._use_max_completion_tokens = True
-                response = await self._do_request(
+                return await self._do_request(
+                    model=model,
                     system=system,
                     user=user,
                     temperature=temperature,
@@ -294,20 +357,12 @@ class OpenAIClient(AIClient):
                     include_temperature=self._supports_temperature,
                     use_max_completion_tokens=True,
                 )
-            else:
-                raise
-        usage = getattr(response, "usage", None)
-        if usage is not None:
-            record_usage(
-                self.provider,
-                input_tokens=getattr(usage, "prompt_tokens", 0),
-                output_tokens=getattr(usage, "completion_tokens", 0),
-            )
-        return response.choices[0].message.content
+            raise
 
     async def _do_request(
         self,
         *,
+        model: str,
         system: str,
         user: str,
         temperature: float,
@@ -316,7 +371,7 @@ class OpenAIClient(AIClient):
         use_max_completion_tokens: bool,
     ):
         request_kwargs = {
-            "model": self.model,
+            "model": model,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
@@ -329,6 +384,31 @@ class OpenAIClient(AIClient):
         if self.provider not in self._NO_RESPONSE_FORMAT:
             request_kwargs["response_format"] = {"type": "json_object"}
         return await self.client.chat.completions.create(**request_kwargs)
+
+    @staticmethod
+    def _is_model_unavailable(exc: Exception) -> bool:
+        status = getattr(exc, "status_code", None)
+        message = str(exc).lower()
+        if status == 404:
+            return True
+        markers = (
+            "no longer available",
+            "no provider serves",
+            "not a valid model",
+            "unknown model",
+            "model_not_found",
+            "model not found",
+            "terms of service",
+            "not found for account",
+            "does not exist",
+        )
+        if any(marker in message for marker in markers):
+            return True
+        if status == 400 and "model" in message and any(
+            word in message for word in ("invalid", "unsupported", "unavailable")
+        ):
+            return True
+        return False
 
     @staticmethod
     def _is_temperature_unsupported(message: str) -> bool:
