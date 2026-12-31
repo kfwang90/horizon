@@ -65,9 +65,11 @@
 
     </article>
 
+    {%- unless page.url == '/' %}
     <div class="article-foot">
       <a class="btn btn-ghost" href="/articles/">← 返回文章目录</a>
     </div>
+    {%- endunless %}
 
   </div>
 </main>
