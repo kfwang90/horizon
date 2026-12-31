@@ -90,6 +90,8 @@ def test_highlights_section_and_assets():
     assert "en_posts | first" in index_md
     assert "hz_seen" not in index_md
     assert "site.data.highlights" in index_md
+    assert 'class="rss-icon"' not in index_md
+    assert ".rss-icon" not in CSS
     assert "hz-highlights-data" not in index_md
     assert "hz_hl and (" not in index_md
     assert ".hz-highlights-grid" in CSS
