@@ -61,8 +61,6 @@ title: Horizon 每日速递
 
 <h2 id="recent-zh">近期消息</h2>
 
-<p class="hz-recent-hint">最近一天的最新 30 条，点标题跳到当日内容里的点评。</p>
-
 <ul class="hz-recent-list">
 {% assign hz_count = 0 %}
 {% for post in zh_posts limit:1 %}
@@ -137,8 +135,6 @@ title: Horizon 每日速递
 </div>
 
 <h2 id="recent-en">Recent items</h2>
-
-<p class="hz-recent-hint">The newest 30 items from the latest day. Click a title to jump to its write-up in that day's digest.</p>
 
 <ul class="hz-recent-list">
 {% assign hz_count = 0 %}

@@ -99,8 +99,9 @@ def test_highlights_render_50_items_and_paginate_by_5():
     assert "limit:5 %}" not in index_md
     assert index_md.count("limit:50 %}") == 6
     assert index_md.count("forloop.index > 5") == 6
-    # 只保留「近期消息」下的两条提示，热门榜单下的说明已移除
-    assert index_md.count("hz-recent-hint") == 2
+    # 热门榜单与「近期消息」下的说明均已移除
+    assert "hz-recent-hint" not in index_md
+    assert "最近一天的最新 30 条" not in index_md
     assert "独立实时查询" not in index_md
     assert "Fetched independently" not in index_md
     assert "Top 5" not in index_md
