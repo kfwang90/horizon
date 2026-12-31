@@ -1,0 +1,15 @@
+{%- assign source = include.source | default: '' -%}
+{%- case source -%}
+{%- when 'github' -%}GitHub
+{%- when 'twitter' -%}X
+{%- when 'youtube' -%}YouTube
+{%- when 'hackernews' -%}Hacker News
+{%- when 'google_news' -%}Google News
+{%- when 'ossinsight' -%}OSS Insight
+{%- when 'rss' -%}RSS
+{%- when 'reddit' -%}Reddit
+{%- when 'telegram' -%}Telegram
+{%- when 'openbb' -%}OpenBB
+{%- when 'gdelt' -%}GDELT
+{%- else -%}{{ source | default: '其他' | escape }}
+{%- endcase -%}

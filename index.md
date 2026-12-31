@@ -61,20 +61,31 @@ title: Horizon 每日速递
 
 <h2 id="recent-zh">近期消息</h2>
 
-<ul class="hz-recent-list">
-{% assign hz_count = 0 %}
-{% for post in zh_posts limit:1 %}
-{% for item in post.items %}
-{% if hz_count < 30 %}
-<li><a href="{{ post.url | relative_url }}#{{ item.anchor }}">{{ item.title | escape }}</a> <span class="hz-recent-meta">{{ post.date | date: "%m-%d" }} · {{ item.section | escape }} · ⭐️ {{ item.score }}/10</span></li>
-{% assign hz_count = hz_count | plus: 1 %}
-{% endif %}
+{% assign zh_latest = zh_posts | first %}
+{% assign zh_recent = zh_latest.items %}
+<div class="hz-highlights hz-recent" data-hz-recent>
+{% if zh_recent.size > 0 %}
+{% assign zh_groups = zh_recent | group_by: "source" %}
+<div class="hz-highlights-grid hz-recent-grid">
+{% for group in zh_groups %}
+<section class="hz-highlight-card hz-recent-card" data-source="{{ group.name | escape }}">
+<h3>{% include recent-source-label.html source=group.name %}</h3>
+{% if group.items.size > 0 %}
+<ol class="hz-highlights-list hz-recent-list">
+{% for item in group.items limit:50 %}
+<li{% if forloop.index > 5 %} class="hz-hidden"{% endif %}><a href="{{ zh_latest.url | relative_url }}#{{ item.anchor }}">{{ item.title | escape }}</a> <span class="hz-highlight-meta"><span class="hz-highlight-date">{{ zh_latest.date | date: "%m-%d" }}</span><span>{{ item.section | escape }}</span><span>⭐️ {{ item.score }}/10</span></span></li>
 {% endfor %}
-{% endfor %}
-{% if hz_count == 0 %}
-<li><em>暂无内容</em></li>
+</ol>
+{% else %}
+<p class="hz-highlight-empty">暂无数据</p>
 {% endif %}
-</ul>
+</section>
+{% endfor %}
+</div>
+{% else %}
+<p class="hz-highlights-empty"><em>暂无内容</em></p>
+{% endif %}
+</div>
 
 </div>
 
@@ -136,19 +147,30 @@ title: Horizon 每日速递
 
 <h2 id="recent-en">Recent items</h2>
 
-<ul class="hz-recent-list">
-{% assign hz_count = 0 %}
-{% for post in en_posts limit:1 %}
-{% for item in post.items %}
-{% if hz_count < 30 %}
-<li><a href="{{ post.url | relative_url }}#{{ item.anchor }}">{{ item.title | escape }}</a> <span class="hz-recent-meta">{{ post.date | date: "%m-%d" }} · {{ item.section | escape }} · ⭐️ {{ item.score }}/10</span></li>
-{% assign hz_count = hz_count | plus: 1 %}
-{% endif %}
+{% assign en_latest = en_posts | first %}
+{% assign en_recent = en_latest.items %}
+<div class="hz-highlights hz-recent" data-hz-recent>
+{% if en_recent.size > 0 %}
+{% assign en_groups = en_recent | group_by: "source" %}
+<div class="hz-highlights-grid hz-recent-grid">
+{% for group in en_groups %}
+<section class="hz-highlight-card hz-recent-card" data-source="{{ group.name | escape }}">
+<h3>{% include recent-source-label.html source=group.name %}</h3>
+{% if group.items.size > 0 %}
+<ol class="hz-highlights-list hz-recent-list">
+{% for item in group.items limit:50 %}
+<li{% if forloop.index > 5 %} class="hz-hidden"{% endif %}><a href="{{ en_latest.url | relative_url }}#{{ item.anchor }}">{{ item.title | escape }}</a> <span class="hz-highlight-meta"><span class="hz-highlight-date">{{ en_latest.date | date: "%m-%d" }}</span><span>{{ item.section | escape }}</span><span>⭐️ {{ item.score }}/10</span></span></li>
 {% endfor %}
-{% endfor %}
-{% if hz_count == 0 %}
-<li><em>No posts yet</em></li>
+</ol>
+{% else %}
+<p class="hz-highlight-empty">No data yet</p>
 {% endif %}
-</ul>
+</section>
+{% endfor %}
+</div>
+{% else %}
+<p class="hz-highlights-empty"><em>No posts yet</em></p>
+{% endif %}
+</div>
 
 </div>
