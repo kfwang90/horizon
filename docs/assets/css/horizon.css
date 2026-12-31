@@ -199,18 +199,7 @@ html { scroll-behavior: auto; }
   to { background: transparent; }
 }
 
-/* ===== 首页「近期消息」：最近一周的条目合并去重 ===== */
-.hz-recent-list { margin: 12px 0; padding-left: 18px; }
-.hz-recent-list li { margin-bottom: 7px; line-height: 1.7; }
-
-.hz-recent-meta {
-  font-size: 12.5px;
-  color: var(--fg-muted);
-  margin-left: 6px;
-  white-space: nowrap;
-}
-
-/* ===== 首页「热门榜单」：GitHub Star / X 点赞 / 热门新闻 Top 50（默认展示 5 条）===== */
+/* ===== 首页「热门榜单」与「近期消息」：按渠道分卡片，默认展示 5 条 ===== */
 .hz-highlights { margin: 12px 0 24px; }
 
 .hz-highlights-grid {

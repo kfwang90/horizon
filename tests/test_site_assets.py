@@ -85,7 +85,8 @@ def test_highlights_section_and_assets():
     assert "## 每日速递" not in index_md
     assert "## Daily Digest" not in index_md
     assert "limit:7" not in index_md
-    assert "limit:1" in index_md
+    assert "zh_posts | first" in index_md
+    assert "en_posts | first" in index_md
     assert "hz_seen" not in index_md
     assert "site.data.highlights" in index_md
     assert "hz-highlights-data" not in index_md
@@ -97,8 +98,16 @@ def test_highlights_section_and_assets():
 def test_highlights_render_50_items_and_paginate_by_5():
     index_md = (ROOT / "docs" / "index.md").read_text(encoding="utf-8")
     assert "limit:5 %}" not in index_md
-    assert index_md.count("limit:50 %}") == 6
-    assert index_md.count("forloop.index > 5") == 6
+    assert index_md.count("limit:50 %}") == 8
+    assert index_md.count("forloop.index > 5") == 8
+    # 近期消息也按渠道分组，复用热门榜单的卡片与分页样式
+    assert index_md.count('group_by: "source"') == 2
+    assert index_md.count('class="hz-highlights-list hz-recent-list"') == 2
+    source_labels = (
+        ROOT / "docs" / "_includes" / "recent-source-label.html"
+    ).read_text(encoding="utf-8")
+    for label in ("GitHub", "X", "YouTube", "Hacker News"):
+        assert label in source_labels
     # 热门榜单与「近期消息」下的说明均已移除
     assert "hz-recent-hint" not in index_md
     assert "最近一天的最新 30 条" not in index_md

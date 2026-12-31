@@ -191,7 +191,7 @@
   var HIGHLIGHTS_INITIAL = 5;
   var HIGHLIGHTS_PER_EXPAND = 5;
 
-  /** 首页「热门榜单」：每张卡片默认显示 5 条，点「查看更多」每次再加载 5 条 */
+  /** 首页「热门榜单」与「近期消息」：每张卡片默认显示 5 条，点「查看更多」每次再加载 5 条 */
   function paginateHighlights() {
     var root = document.querySelector('.main-content');
     if (!root) return;
