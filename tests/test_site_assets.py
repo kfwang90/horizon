@@ -67,6 +67,15 @@ def test_navigation_uses_standalone_article_catalog():
     assert '/#posts' not in layout
 
 
+def test_navigation_matches_the_blog_order():
+    layout = (ROOT / "docs" / "_layouts" / "default.html").read_text(encoding="utf-8")
+    nav = layout.split('<div class="nav-links" id="navLinks">', 1)[1].split("</div>", 1)[0]
+    labels = ["首页", "每日热点", "文章目录", "教学园地", "关于", "联系"]
+    positions = [nav.index(f">{label}</a>") for label in labels]
+    assert positions == sorted(positions)
+    assert "/#tags" not in nav
+
+
 def test_highlights_section_and_assets():
     index_md = (ROOT / "docs" / "index.md").read_text(encoding="utf-8")
     assert 'id="highlights-zh"' in index_md
