@@ -200,12 +200,6 @@ html { scroll-behavior: auto; }
 }
 
 /* ===== 首页「近期消息」：最近一周的条目合并去重 ===== */
-.hz-recent-hint {
-  font-size: 14px;
-  color: var(--fg-muted);
-  margin: -2px 0 16px;
-}
-
 .hz-recent-list { margin: 12px 0; padding-left: 18px; }
 .hz-recent-list li { margin-bottom: 7px; line-height: 1.7; }
 
