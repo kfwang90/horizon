@@ -60,6 +60,13 @@ def test_x_links_prefer_the_x_app_on_mobile():
     assert "visibilitychange" in JS
 
 
+def test_navigation_uses_standalone_article_catalog():
+    layout = (ROOT / "docs" / "_layouts" / "default.html").read_text(encoding="utf-8")
+    assert '<a href="/articles/">文章目录</a>' in layout
+    assert '<a class="btn btn-ghost" href="/articles/">← 返回文章目录</a>' in layout
+    assert '/#posts' not in layout
+
+
 def test_highlights_section_and_assets():
     index_md = (ROOT / "docs" / "index.md").read_text(encoding="utf-8")
     assert 'id="highlights-zh"' in index_md
