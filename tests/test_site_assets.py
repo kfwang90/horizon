@@ -64,7 +64,7 @@ def test_navigation_uses_standalone_article_catalog():
     layout = (ROOT / "docs" / "_layouts" / "default.html").read_text(encoding="utf-8")
     assert '<a href="/articles/">文章目录</a>' in layout
     assert '<a class="btn btn-ghost" href="/articles/">← 返回文章目录</a>' in layout
-    assert "unless page.url == '/'" in layout
+    assert "unless page.url == '/' or page.date" in layout
     assert '/#posts' not in layout
 
 
